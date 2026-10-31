@@ -18,6 +18,9 @@ export const DEFAULT_MODULES = [
 // 🛡️ Reads the expiry date out of the login token. A missing, broken or expired token = NOT logged in.
 const isTokenValid = (token) => {
   if (!token) return false;
+  // 🎭 DEMO DEPLOYMENT ONLY: the in-browser mock server hands out a fake "demo-token-..." (not a real
+  // signed token). The flag is not set on the live site, so the fake token is never accepted there.
+  if (import.meta.env.VITE_DEMO_MODE === 'true' && token.startsWith('demo-token-')) return true;
   try {
     const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
     return !payload.exp || payload.exp * 1000 > Date.now();

@@ -32,8 +32,15 @@ const getTokenPayload = (token) => {
   }
 };
 
+// 🎭 DEMO DEPLOYMENT ONLY: when VITE_DEMO_MODE=true the in-browser mock server hands out a fake
+// "demo-token-..." instead of a real signed token. On the live site this flag is not set, so the
+// fake token is never accepted there.
+const isDemoToken = (token) =>
+  import.meta.env.VITE_DEMO_MODE === 'true' && typeof token === 'string' && token.startsWith('demo-token-');
+
 // A missing, broken or expired token = NOT logged in.
 const isTokenValid = (token) => {
+  if (isDemoToken(token)) return true;
   const payload = getTokenPayload(token);
   return !!payload && (!payload.exp || payload.exp * 1000 > Date.now());
 };
@@ -41,8 +48,14 @@ const isTokenValid = (token) => {
 // 🛡️ Same rule as the sidebar: Super Admin (IT) opens everything; every other role needs
 // the matching permission switched on in Roles & Settings.
 const hasRoutePermission = (token, permKey) => {
-  const payload = getTokenPayload(token);
-  const role = payload ? payload.role : null;
+  let role = null;
+  if (isDemoToken(token)) {
+    // the demo token carries no role, so use the role the demo login saved in the session
+    try { role = JSON.parse(localStorage.getItem('kht_active_session')).role; } catch (error) { role = null; }
+  } else {
+    const payload = getTokenPayload(token);
+    role = payload ? payload.role : null;
+  }
   if (role === "Super Admin (IT)") return true;
   try {
     const perms = JSON.parse(localStorage.getItem('kht_permissions_db_v5')) || {};
