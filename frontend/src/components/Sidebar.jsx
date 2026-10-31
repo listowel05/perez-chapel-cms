@@ -1,5 +1,6 @@
+// Force Vercel Update 2
 import { useState, useEffect } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 export const DEFAULT_MODULES = [
   { id: "dir", name: "Member Directory", category: "Identity & Growth", icon: "👥", path: "/members", permKey: "viewDirectory" },
@@ -16,6 +17,7 @@ export const DEFAULT_MODULES = [
 
 function Sidebar() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [currentUser, setCurrentUser] = useState({ role: "Super Admin (IT)", name: "Listowel Owusu" });
   const [userPermissions, setUserPermissions] = useState({});
   const [showSupportModal, setShowSupportModal] = useState(false);
@@ -77,6 +79,18 @@ function Sidebar() {
     if (linkPath === '/roles') linkPath = '/settings';
 
     return currentPath === linkPath ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:bg-slate-800 hover:text-white transition-colors';
+  };
+
+  const handleLogout = (e) => {
+    e.preventDefault();
+    logNavigation('Logout', '/logout');
+    
+    // Destroy all security tokens
+    localStorage.removeItem('kht_token');
+    localStorage.removeItem('kht_active_session');
+    
+    // Kick user to login page
+    navigate('/login', { replace: true });
   };
 
   if (!currentUser) return null;
@@ -174,13 +188,12 @@ function Sidebar() {
           >
             <span className="mr-2 opacity-70 text-sm md:text-xs">🛠️</span> IT Support
           </button>
-          <Link 
-            to="/login" 
-            onClick={() => logNavigation('Logout', '/logout')}
-            className="flex items-center px-2.5 py-1.5 md:px-2 md:py-1 text-red-400/80 hover:text-red-300 hover:bg-slate-800 rounded transition-colors text-[10px] font-bold uppercase tracking-wider"
+          <button 
+            onClick={handleLogout}
+            className="w-full flex items-center px-2.5 py-1.5 md:px-2 md:py-1 text-red-400/80 hover:text-red-300 hover:bg-slate-800 rounded transition-colors text-[10px] font-bold uppercase tracking-wider cursor-pointer"
           >
             <span className="mr-2 opacity-70 text-sm md:text-xs">🚪</span> Logout
-          </Link>
+          </button>
         </div>
       </div>
 
