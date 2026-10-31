@@ -146,9 +146,9 @@ def root_health_check():
 # --- MEMBER DIRECTORY API ROUTES ---
 # ==========================================
 
-# 🛡️ LOCKED: Create Member (Admins Only)
+# 🔓 UNLOCKED: Create Member (Public Registrations & Admins)
 @app.post("/api/v1/members", response_model=schemas.MemberResponse)
-def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db)):
     db_member = db.query(models.Member).filter(models.Member.phone == member.phone).first()
     if db_member:
         raise HTTPException(status_code=400, detail="Phone number already registered in the system.")

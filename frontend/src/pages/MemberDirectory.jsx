@@ -34,7 +34,7 @@ function MemberDirectory() {
   const [members, setMembers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // --- 🛡️ THE FIX: JWT SECURED FETCH ---
+  // --- 🛡️ JWT SECURED FETCH ---
   const fetchMembers = async () => {
     const token = localStorage.getItem('kht_token');
     try {
@@ -51,7 +51,8 @@ function MemberDirectory() {
           firstName: m.first_name, 
           lastName: m.last_name,
           employmentStatus: m.employment_status || "",
-          workSchoolLocation: m.work_school_location || ""
+          workSchoolLocation: m.work_school_location || "",
+          status: m.status || "Active" // Ensure status exists
         }));
         setMembers(formattedData);
       }
@@ -71,16 +72,24 @@ function MemberDirectory() {
     return gender === 'Male' ? 'Men Fellowship' : 'Women Fellowship';
   };
 
-  const totalMembers = members.length;
-  const headPastors = members.filter(m => m.role === 'Head Pastor').length;
-  const elders = members.filter(m => m.role === 'Elder').length;
-  const regularMembers = members.filter(m => m.role === 'Member').length;
-  const workforce = members.filter(m => m.departments && m.departments.length > 0 || ['Staff', 'Worker', 'Deacons', 'Deaconess'].includes(m.role)).length;
+  // --- STATS (ONLY COUNT ACTIVE MEMBERS) ---
+  const activeMembers = members.filter(m => m.status !== 'Pending');
+  const pendingMembers = members.filter(m => m.status === 'Pending');
+  
+  const totalMembers = activeMembers.length;
+  const headPastors = activeMembers.filter(m => m.role === 'Head Pastor').length;
+  const elders = activeMembers.filter(m => m.role === 'Elder').length;
+  const regularMembers = activeMembers.filter(m => m.role === 'Member').length;
+  const workforce = activeMembers.filter(m => m.departments && m.departments.length > 0 || ['Staff', 'Worker', 'Deacons', 'Deaconess'].includes(m.role)).length;
 
-  const filteredMembers = filterType === 'All' ? members : members.filter(m => {
-    const fellowship = getFellowship(m.gender, m.departments);
-    return m.role === filterType || (m.departments && m.departments.includes(filterType)) || fellowship === filterType;
-  });
+  // --- FILTERING LOGIC ---
+  const filteredMembers = filterType === 'Pending' 
+    ? pendingMembers 
+    : activeMembers.filter(m => {
+        if (filterType === 'All') return true;
+        const fellowship = getFellowship(m.gender, m.departments);
+        return m.role === filterType || (m.departments && m.departments.includes(filterType)) || fellowship === filterType;
+      });
 
   const handleCopy = (text, id) => {
     navigator.clipboard.writeText(text);
@@ -115,11 +124,64 @@ function MemberDirectory() {
     }
   };
 
-  // --- 🛡️ THE FIX: JWT SECURED DELETE ---
-  const handleDelete = async (idToDelete) => {
-    if (!userPermissions.canDelete) return alert("Access Denied.");
+  // --- APPROVE PENDING MEMBER ---
+  const handleApprove = async (memberToApprove) => {
+    if (!window.confirm(`Approve ${memberToApprove.firstName} ${memberToApprove.lastName} and add them to the official directory?`)) return;
+
+    const token = localStorage.getItem('kht_token');
     
-    if (window.confirm("WARNING: Are you sure you want to permanently delete this member? This will erase their profile from the PostgreSQL database completely.")) {
+    // We send back the exact same data, but flip status to "Active"
+    const payload = {
+      avatar: memberToApprove.avatar,
+      title: memberToApprove.title,
+      first_name: memberToApprove.firstName,
+      last_name: memberToApprove.lastName,
+      gender: memberToApprove.gender,
+      phone: memberToApprove.phone,
+      whatsapp: memberToApprove.whatsapp,
+      email: memberToApprove.email,
+      employment_status: memberToApprove.employmentStatus,
+      work_school_location: memberToApprove.workSchoolLocation,
+      location: memberToApprove.location,
+      departments: memberToApprove.departments.join(','),
+      role: memberToApprove.role,
+      cohort: memberToApprove.cohort,
+      status: "Active" // <-- The Upgrade
+    };
+
+    try {
+      const response = await fetch(`https://kht-backend.onrender.com/api/v1/members/${memberToApprove.id}`, {
+        method: 'PUT',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': token ? `Bearer ${token}` : ''
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (response.ok) {
+        fetchMembers(); // Refresh to move them out of pending
+        // If they just approved the last one, switch back to 'All'
+        if (pendingMembers.length === 1 && filterType === 'Pending') {
+          setFilterType('All');
+        }
+      } else {
+        alert("Failed to approve member.");
+      }
+    } catch (error) {
+      alert("Server Offline: Could not reach the FastAPI database.");
+    }
+  };
+
+  // --- 🛡️ JWT SECURED DELETE ---
+  const handleDelete = async (idToDelete, isReject = false) => {
+    if (!userPermissions.canDelete && !isReject) return alert("Access Denied.");
+    
+    const msg = isReject 
+      ? "Reject and delete this pending registration?" 
+      : "WARNING: Are you sure you want to permanently delete this member?";
+      
+    if (window.confirm(msg)) {
       const token = localStorage.getItem('kht_token');
       try {
         const response = await fetch(`https://kht-backend.onrender.com/api/v1/members/${idToDelete}`, {
@@ -129,6 +191,9 @@ function MemberDirectory() {
         
         if (response.ok) {
           setMembers(members.filter(member => member.id !== idToDelete));
+          if (isReject && pendingMembers.length === 1 && filterType === 'Pending') {
+             setFilterType('All');
+          }
         } else {
           const errorData = await response.json();
           alert(`Failed to delete: ${errorData.detail}`);
@@ -169,7 +234,7 @@ function MemberDirectory() {
     const searchWhatsapp = cleanPhone(inputWhatsapp);
     const searchEmail = inputEmail ? String(inputEmail).toLowerCase().trim() : '';
 
-    const isDuplicate = members.some(m => {
+    const isDuplicate = activeMembers.some(m => {
        if (selectedMember && m.id === selectedMember.id) return false; 
        const dbPhone = cleanPhone(m.phone);
        const dbWhatsapp = cleanPhone(m.whatsapp);
@@ -212,12 +277,11 @@ function MemberDirectory() {
       departments: selectedDepartments || null, 
       role: form.get("role"), 
       cohort: newCohort,
-      status: "Active"
+      status: "Active" // Admin saves are always Active
     };
 
     const token = localStorage.getItem('kht_token');
 
-    // --- 🛡️ THE FIX: JWT SECURED POST & PUT ---
     if (selectedMember) {
       try {
         const response = await fetch(`https://kht-backend.onrender.com/api/v1/members/${selectedMember.id}`, {
@@ -323,12 +387,26 @@ function MemberDirectory() {
           </div>
           
           <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:gap-0 md:space-x-2">
-            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mr-2 bg-white px-3 py-1 border border-slate-200 rounded shadow-sm">
-              {filterType === 'All' ? 'Total Size' : 'Category Size'}: <strong className="text-indigo-600 text-xs ml-1">{filteredMembers.length}</strong>
+            
+            {/* THE NEW BLINKING ALERT BUTTON */}
+            {pendingMembers.length > 0 && filterType !== 'Pending' && (
+              <button 
+                onClick={() => setFilterType('Pending')} 
+                className="mr-2 px-3 py-1 bg-orange-100 text-orange-700 border border-orange-400 rounded text-[10px] font-bold uppercase tracking-wider animate-pulse flex items-center shadow-md hover:bg-orange-200 transition"
+              >
+                <span className="mr-1.5 text-xs">⚠️</span> {pendingMembers.length} Pending
+              </button>
+            )}
+
+            <div className={`text-[10px] font-bold text-slate-500 uppercase tracking-widest mr-2 bg-white px-3 py-1 border rounded shadow-sm ${pendingMembers.length > 0 && filterType !== 'Pending' ? 'border-orange-200' : 'border-slate-200'}`}>
+              {filterType === 'All' ? 'Total Size' : filterType === 'Pending' ? 'Pending' : 'Category Size'}: <strong className="text-indigo-600 text-xs ml-1">{filteredMembers.length}</strong>
             </div>
 
             <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className="px-2 py-1 bg-white border border-slate-300 text-slate-700 rounded outline-none focus:border-indigo-500 text-[10px] shadow-sm cursor-pointer font-bold uppercase tracking-wider">
-              <option value="All">All Members</option>
+              <option value="All">All Active Members</option>
+              
+              <option value="Pending" className="text-orange-600 font-bold">Pending Approvals ({pendingMembers.length}) ⚠️</option>
+              
               <optgroup label="Hierarchy & Leadership">
                 {HIERARCHY_ROLES.map(r => <option key={r} value={r}>{r}</option>)}
               </optgroup>
@@ -360,11 +438,15 @@ function MemberDirectory() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
-          <div className="bg-gradient-to-br from-indigo-700 to-indigo-900 text-white p-4 rounded shadow-sm flex flex-col justify-center col-span-2 md:col-span-1">
-            <p className="text-[9px] font-bold text-indigo-200 uppercase tracking-widest mb-1">
-               {filterType === 'All' ? 'Total Members' : `Total ${filterType}`}
-            </p>
-            <h3 className="text-xl font-bold">{filteredMembers.length}</h3>
+          <div className="bg-gradient-to-br from-indigo-700 to-indigo-900 text-white p-4 rounded shadow-sm flex flex-col justify-center col-span-2 md:col-span-1 relative">
+            <p className="text-[9px] font-bold text-indigo-200 uppercase tracking-widest mb-1">Total Active Members</p>
+            <h3 className="text-xl font-bold">{totalMembers}</h3>
+            {/* THE NEW BLINKING BADGE */}
+            {pendingMembers.length > 0 && (
+              <span className="absolute top-2 right-2 bg-orange-500 text-white text-[8px] font-bold px-1.5 py-0.5 rounded shadow animate-pulse border border-orange-400">
+                {pendingMembers.length} PENDING
+              </span>
+            )}
           </div>
           
           <div className="bg-white p-4 rounded shadow-sm border border-slate-200 border-b-4 border-b-yellow-500 flex flex-col justify-center">
@@ -399,13 +481,16 @@ function MemberDirectory() {
               {isLoading ? (
                 <tr><td colSpan="4" className="p-12 text-center text-slate-500 text-xs font-bold uppercase tracking-widest"><span className="animate-pulse">Loading Live Cloud Data...</span></td></tr>
               ) : filteredMembers.map((member) => (
-                <tr key={member.id} className="hover:bg-slate-50 transition-colors group">
+                <tr key={member.id} className={`transition-colors group ${member.status === 'Pending' ? 'bg-orange-50/50 hover:bg-orange-50' : 'hover:bg-slate-50'}`}>
                   <td className="p-2.5 flex items-center border-r border-slate-100">
                     <div onClick={() => { if (member.avatar) setLargePreviewSrc(member.avatar); }} className={`h-7 w-7 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold mr-2 text-[10px] overflow-hidden ${member.avatar ? 'cursor-zoom-in hover:opacity-80 transition' : ''}`}>
                       {member.avatar ? <img src={member.avatar} alt="avatar" className="h-full w-full object-cover" /> : member.firstName.charAt(0)}
                     </div>
                     <div>
-                      <div className="font-bold text-slate-800 leading-tight">{member.title ? `${member.title} ` : ''}{member.firstName} {member.lastName}</div>
+                      <div className="font-bold text-slate-800 leading-tight">
+                        {member.title ? `${member.title} ` : ''}{member.firstName} {member.lastName}
+                        {member.status === 'Pending' && <span className="ml-2 px-1 py-0.5 bg-orange-100 text-orange-700 rounded text-[7px] uppercase tracking-widest border border-orange-200">Awaiting Approval</span>}
+                      </div>
                       <div className="text-[9px] text-slate-400 font-mono mt-0.5">KHT-{String(member.id).substring(0,4)} • {member.cohort}</div>
                     </div>
                   </td>
@@ -430,9 +515,18 @@ function MemberDirectory() {
                   </td>
                   <td className="p-2.5 text-right">
                     <div className="flex items-center justify-end space-x-2">
-                      <button onClick={() => openProfile(member)} className="text-indigo-600 hover:text-indigo-800 font-bold text-[9px] uppercase tracking-wider transition-colors">Profile</button>
-                      {userPermissions.canDelete && (
-                        <button onClick={() => handleDelete(member.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors opacity-0 group-hover:opacity-100">Delete</button>
+                      {member.status === 'Pending' ? (
+                        <>
+                          <button onClick={() => handleApprove(member)} className="text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-1 rounded border border-emerald-300 font-bold text-[9px] uppercase tracking-wider transition-colors shadow-sm">Approve</button>
+                          <button onClick={() => handleDelete(member.id, true)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors px-2 py-1">Reject</button>
+                        </>
+                      ) : (
+                        <>
+                          <button onClick={() => openProfile(member)} className="text-indigo-600 hover:text-indigo-800 font-bold text-[9px] uppercase tracking-wider transition-colors">Profile</button>
+                          {userPermissions.canDelete && (
+                            <button onClick={() => handleDelete(member.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors opacity-0 group-hover:opacity-100">Delete</button>
+                          )}
+                        </>
                       )}
                     </div>
                   </td>
