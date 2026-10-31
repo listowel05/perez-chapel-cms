@@ -1138,7 +1138,7 @@ function EaglesArena() {
         </div>
       )}
 
-      {/* --- GLOBAL SHARE LINK MODAL --- */}
+     {/* --- GLOBAL SHARE LINK MODAL --- */}
       {showShareModal && userPermissions.canShareQR && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-bottom">
@@ -1150,25 +1150,38 @@ function EaglesArena() {
             </div>
             
             {(() => {
-                let title, description, link, message;
+                let description = "";
+                let shareLink = "";
+                let message = "";
+                
                 if (showShareModal === 'registration') {
-                  description = "Collects details for new Eagles to join the network."; const shareLink = `${window.location.origin}/join/eagles-arena`; message = `Join the Eagle's Arena Online Prayer Network! Register here: ${shareLink}`;
+                  description = "Collects details for new Eagles to join the network."; 
+                  shareLink = `${window.location.origin}/join/eagles-arena`; 
+                  message = `Join the Eagle's Arena Online Prayer Network! Register here: ${shareLink}`;
                 } else if (showShareModal === 'attendance') {
-                  description = "Eagles enter their Phone to instantly log into the current Live Session."; const shareLink = `${window.location.origin}/attendance/eagles-arena`; message = `Eagle's Arena is LIVE! Check in for today's session here: ${shareLink}`;
+                  description = "Eagles enter their Phone to instantly log into the current Live Session."; 
+                  shareLink = `${window.location.origin}/attendance/eagles-arena`; 
+                  message = `Eagle's Arena is LIVE! Check in for today's session here: ${shareLink}`;
                 } else if (showShareModal === 'prayer') {
-                  description = "Appends prayer requests directly to their system profile."; const shareLink = `${window.location.origin}/prayer-request`; message = `Submit your prayer requests for Eagle's Arena here: ${shareLink}`;
+                  description = "Appends prayer requests directly to their system profile."; 
+                  shareLink = `${window.location.origin}/prayer-request`; 
+                  message = `Submit your prayer requests for Eagle's Arena here: ${shareLink}`;
                 }
                 
                 return (
                   <div className="p-5">
                     <p className="text-[11px] text-slate-600 mb-4 leading-relaxed">{description}</p>
                     <div className="flex items-center bg-slate-50 border border-slate-300 rounded p-1 mb-5">
-                      <input type="text" readOnly value={link} className="bg-transparent flex-1 text-[10px] text-slate-600 outline-none px-2 font-mono" />
-                      <button onClick={() => handleCopy(link, showShareModal)} className={`${linkCopied === showShareModal ? 'bg-emerald-500' : 'bg-slate-800'} text-white px-2 py-1.5 rounded text-[9px] font-bold hover:bg-slate-700 transition uppercase tracking-wider shadow-sm`}>{linkCopied === showShareModal ? '✓ Copied' : 'Copy'}</button>
+                      <input type="text" readOnly value={shareLink} className="bg-transparent flex-1 text-[10px] text-slate-600 outline-none px-2 font-mono" />
+                      <button onClick={() => handleCopy(shareLink, showShareModal)} className={`${linkCopied === showShareModal ? 'bg-emerald-500' : 'bg-slate-800'} text-white px-2 py-1.5 rounded text-[9px] font-bold hover:bg-slate-700 transition uppercase tracking-wider shadow-sm`}>
+                        {linkCopied === showShareModal ? '✓ Copied' : 'Copy'}
+                      </button>
                     </div>
-                    <button onClick={() => handleWhatsAppShare(message)} className="w-full bg-emerald-500 hover:bg-emerald-600 text-white py-2 rounded text-[10px] font-bold uppercase tracking-widest transition flex justify-center items-center shadow-sm"><span className="mr-2">💬</span> SEND TO WHATSAPP</button>
+                    <button onClick={() => handleWhatsAppShare(message)} className="w-full bg-emerald-500 hover:bg-emerald-600 text-white py-2 rounded text-[10px] font-bold uppercase tracking-widest transition flex justify-center items-center shadow-sm">
+                      <span className="mr-2">💬</span> SEND TO WHATSAPP
+                    </button>
                   </div>
-                )
+                );
             })()}
           </div>
         </div>

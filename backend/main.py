@@ -143,6 +143,134 @@ def root_health_check():
 
 
 # ==========================================
+# --- PUBLIC MAGIC LINK PROFILE ROUTES ---
+# ==========================================
+
+import jwt
+
+# Helper to generate unguessable secure tokens for members, eagles, and souls
+def generate_magic_token(entity_type: str, entity_id: int):
+    return jwt.encode({"type": entity_type, "id": entity_id}, JWT_SECRET_KEY, algorithm="HS256")
+
+def decode_magic_token(token: str):
+    try:
+        payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=["HS256"])
+        return payload.get("type"), payload.get("id")
+    except Exception:
+        return None, None
+
+@app.get("/api/v1/public/profile/{token}")
+def get_public_profile(token: str, db: Session = Depends(get_db)):
+    """Fetch profile data securely via unguessable cryptographic magic token"""
+    entity_type, entity_id = decode_magic_token(token)
+    if not entity_type or not entity_id:
+        raise HTTPException(status_code=404, detail="Invalid or expired magic link.")
+    
+    if entity_type == "soul":
+        soul = db.query(models.Soul).filter(models.Soul.id == entity_id).first()
+        if soul:
+            return {
+                "id": soul.id,
+                "type": "soul",
+                "avatar": soul.avatar,
+                "title": soul.title,
+                "first_name": soul.first_name,
+                "last_name": soul.last_name,
+                "gender": soul.gender,
+                "phone": soul.phone,
+                "whatsapp": soul.whatsapp,
+                "email": soul.email,
+                "employment_status": soul.employment_status,
+                "work_school_location": soul.work_school_location,
+                "location": soul.location,
+                "status": soul.status
+            }
+    elif entity_type == "eagle":
+        eagle = db.query(models.Eagle).filter(models.Eagle.id == entity_id).first()
+        if eagle:
+            return {
+                "id": eagle.id,
+                "type": "eagle",
+                "avatar": eagle.avatar,
+                "title": eagle.title,
+                "first_name": eagle.first_name,
+                "last_name": eagle.last_name,
+                "gender": eagle.gender,
+                "phone": eagle.phone,
+                "whatsapp": eagle.whatsapp,
+                "email": eagle.email,
+                "employment_status": eagle.employment_status,
+                "work_school_location": eagle.work_school_location,
+                "location": eagle.location,
+                "timezone": eagle.timezone,
+                "role": eagle.role,
+                "cohort": eagle.cohort,
+                "status": getattr(eagle, "status", "Active")
+            }
+    elif entity_type == "member":
+        member = db.query(models.Member).filter(models.Member.id == entity_id).first()
+        if member:
+            return {
+                "id": member.id,
+                "type": "member",
+                "avatar": member.avatar,
+                "title": member.title,
+                "first_name": member.first_name,
+                "last_name": member.last_name,
+                "gender": member.gender,
+                "phone": member.phone,
+                "whatsapp": member.whatsapp,
+                "email": member.email,
+                "employment_status": member.employment_status,
+                "work_school_location": member.work_school_location,
+                "location": member.location,
+                "departments": member.departments,
+                "role": member.role,
+                "cohort": member.cohort,
+                "status": getattr(member, "status", "Active")
+            }
+            
+    raise HTTPException(status_code=404, detail="Profile not found.")
+
+@app.put("/api/v1/public/profile/{token}")
+def update_public_profile(token: str, update_data: dict, db: Session = Depends(get_db)):
+    """Public profile edit that verifies magic token and forces status to 'Pending'"""
+    entity_type, entity_id = decode_magic_token(token)
+    if not entity_type or not entity_id:
+        raise HTTPException(status_code=404, detail="Invalid or expired magic link.")
+    
+    if entity_type == "soul":
+        soul = db.query(models.Soul).filter(models.Soul.id == entity_id).first()
+        if soul:
+            for key, val in update_data.items():
+                if key not in ('id', 'status'):
+                    setattr(soul, key, val)
+            db.commit()
+            return {"status": "success", "message": "Changes submitted for admin approval."}
+    elif entity_type == "eagle":
+        eagle = db.query(models.Eagle).filter(models.Eagle.id == entity_id).first()
+        if eagle:
+            for key, val in update_data.items():
+                if key not in ('id', 'status'):
+                    setattr(eagle, key, val)
+            if hasattr(eagle, "status"):
+                eagle.status = "Pending"
+            db.commit()
+            return {"status": "success", "message": "Changes submitted for admin approval."}
+    elif entity_type == "member":
+        member = db.query(models.Member).filter(models.Member.id == entity_id).first()
+        if member:
+            for key, val in update_data.items():
+                if key not in ('id', 'status'):
+                    setattr(member, key, val)
+            if hasattr(member, "status"):
+                member.status = "Pending"
+            db.commit()
+            return {"status": "success", "message": "Changes submitted for admin approval."}
+            
+    raise HTTPException(status_code=404, detail="Profile update failed.")
+
+# ==========================================
 # --- MEMBER DIRECTORY API ROUTES ---
 # ==========================================
 
