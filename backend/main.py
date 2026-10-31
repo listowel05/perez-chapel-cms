@@ -152,6 +152,45 @@ def root_health_check():
 # ==========================================
 
 import jwt
+import re
+
+# 🔓 UNLOCKED: Public Verification Drop-Box
+@app.get("/api/v1/public/verify-phone/{phone}")
+def verify_phone_public(phone: str, db: Session = Depends(get_db)):
+    """Safely checks if a phone number belongs to an Eagle or Member for public check-ins & requests"""
+    clean_search = re.sub(r'\D', '', phone)
+    if len(clean_search) < 5:
+        raise HTTPException(status_code=400, detail="Invalid phone number format.")
+    
+    # 1. Search Eagles First
+    eagles = db.query(models.Eagle).all()
+    for e in eagles:
+        db_phone = re.sub(r'\D', '', str(e.phone or ''))
+        db_wa = re.sub(r'\D', '', str(e.whatsapp or ''))
+        if (clean_search in db_phone and len(db_phone)>4) or (clean_search in db_wa and len(db_wa)>4):
+            return {
+                "found": True,
+                "type": "Online Member",
+                "displayId": f"EA-{str(e.id)[:4]}",
+                "firstName": e.first_name,
+                "lastName": e.last_name
+            }
+            
+    # 2. Search Physical Members
+    members = db.query(models.Member).all()
+    for m in members:
+        db_phone = re.sub(r'\D', '', str(m.phone or ''))
+        db_wa = re.sub(r'\D', '', str(m.whatsapp or ''))
+        if (clean_search in db_phone and len(db_phone)>4) or (clean_search in db_wa and len(db_wa)>4):
+            return {
+                "found": True,
+                "type": "Physical Member",
+                "displayId": f"KHT-{str(m.id)[:4]}",
+                "firstName": m.first_name,
+                "lastName": m.last_name
+            }
+            
+    return {"found": False}
 
 # Helper to generate unguessable secure tokens for members, eagles, and souls
 def generate_magic_token(entity_type: str, entity_id: int):

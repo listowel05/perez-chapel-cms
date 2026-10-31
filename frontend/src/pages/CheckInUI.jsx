@@ -4,7 +4,6 @@ function CheckInUI() {
   const [step, setStep] = useState(1); // 1: Search, 2: Found/Check-in, 3: New Visitor Form, 4: Success
   const [phoneInput, setPhoneInput] = useState('');
   const [foundMember, setFoundMember] = useState(null);
-  const [dbMembers, setDbMembers] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
   
   // --- SMART URL DETECTION ---
@@ -31,35 +30,6 @@ function CheckInUI() {
     return () => clearTimeout(timer);
   }, [step]);
 
-  // Load existing database to search against from the LIVE Cloud
-  useEffect(() => {
-    const fetchNetwork = async () => {
-      const token = localStorage.getItem('kht_token');
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
-      
-      try {
-        const [memRes, eaRes] = await Promise.all([
-          fetch('https://kht-backend.onrender.com/api/v1/members', { headers }),
-          fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers })
-        ]);
-        
-        let combined = [];
-        if (memRes.ok) {
-          const mData = await memRes.json();
-          combined = [...combined, ...mData.map(m => ({...m, displayId: `KHT-${String(m.id).substring(0,4)}`, type: 'Physical Member', firstName: m.first_name, lastName: m.last_name}))];
-        }
-        if (eaRes.ok) {
-          const eData = await eaRes.json();
-          combined = [...combined, ...eData.map(e => ({...e, displayId: `EA-${String(e.id).substring(0,4)}`, type: 'Online Member', firstName: e.first_name, lastName: e.last_name}))];
-        }
-        setDbMembers(combined);
-      } catch (e) {
-        console.error("Offline or unable to sync databases");
-      }
-    };
-    fetchNetwork();
-  }, []);
-
   const normalizePhone = (phone) => {
     if (!phone) return "";
     let cleaned = String(phone).replace(/\D/g, ''); 
@@ -68,22 +38,31 @@ function CheckInUI() {
     return cleaned;
   };
 
-  const handleSearch = (e) => {
+  // 🛡️ THE FIX: Secure, unauthenticated verification ping instead of downloading the whole database
+  const handleSearch = async (e) => {
     e.preventDefault();
     const searchPhone = normalizePhone(phoneInput);
     if (searchPhone.length < 5) return alert("Please enter a valid phone number.");
 
-    const member = dbMembers.find(m => {
-       const dbPhone = normalizePhone(m.phone);
-       const dbWhatsapp = normalizePhone(m.whatsapp);
-       return dbPhone.includes(searchPhone) || dbWhatsapp.includes(searchPhone);
-    });
-    
-    if (member) {
-      setFoundMember(member);
-      setStep(2); 
-    } else {
-      setStep(3); 
+    setIsProcessing(true);
+    try {
+        const res = await fetch(`https://kht-backend.onrender.com/api/v1/public/verify-phone/${searchPhone}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.found) {
+                setFoundMember(data);
+                setStep(2); 
+            } else {
+                setStep(3); // Phone not in DB -> New Visitor
+            }
+        } else {
+            setStep(3);
+        }
+    } catch (err) {
+        console.error("Verification failed.", err);
+        setStep(3); 
+    } finally {
+        setIsProcessing(false);
     }
   };
 
@@ -215,8 +194,8 @@ function CheckInUI() {
                 />
               </div>
               
-              <button type="submit" className={`w-full ${themeClass} text-white py-4 rounded-xl font-bold uppercase tracking-wider ${hoverClass} transition shadow-md`}>
-                Verify & Check-In
+              <button type="submit" disabled={isProcessing} className={`w-full ${themeClass} text-white py-4 rounded-xl font-bold uppercase tracking-wider ${hoverClass} transition shadow-md disabled:opacity-50`}>
+                {isProcessing ? "Verifying..." : "Verify & Check-In"}
               </button>
             </form>
           )}

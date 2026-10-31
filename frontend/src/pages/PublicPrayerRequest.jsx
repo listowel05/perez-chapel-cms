@@ -1,26 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 
 function PublicPrayerRequest() {
   const [step, setStep] = useState(1);
   const [phoneInput, setPhoneInput] = useState('');
   const [foundMember, setFoundMember] = useState(null);
-  const [dbMembers, setDbMembers] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
-
-  useEffect(() => {
-    const fetchNetwork = async () => {
-      try {
-        const res = await fetch('https://kht-backend.onrender.com/api/v1/eagles');
-        if (res.ok) {
-          const data = await res.json();
-          setDbMembers(data.map(e => ({...e, displayId: `EA-${String(e.id).substring(0,4)}`, firstName: e.first_name, lastName: e.last_name})));
-        }
-      } catch (e) {
-        console.error("Could not fetch directory.");
-      }
-    };
-    fetchNetwork();
-  }, []);
 
   const normalizePhone = (phone) => {
     if (!phone) return "";
@@ -30,22 +14,30 @@ function PublicPrayerRequest() {
     return cleaned;
   };
 
-  const handleSearch = (e) => {
+  const handleSearch = async (e) => {
     e.preventDefault();
     const searchPhone = normalizePhone(phoneInput);
     if (searchPhone.length < 5) return alert("Please enter a valid phone number.");
 
-    const member = dbMembers.find(m => {
-       const dbPhone = normalizePhone(m.phone);
-       const dbWhatsapp = normalizePhone(m.whatsapp);
-       return dbPhone.includes(searchPhone) || dbWhatsapp.includes(searchPhone);
-    });
-    
-    if (member) {
-      setFoundMember(member);
-      setStep(2); 
-    } else {
-      setStep(3); 
+    setIsProcessing(true);
+    try {
+        const res = await fetch(`https://kht-backend.onrender.com/api/v1/public/verify-phone/${searchPhone}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.found) {
+                setFoundMember(data);
+                setStep(2);
+            } else {
+                setStep(3); // Not found in database -> Prompt New Visitor Form
+            }
+        } else {
+            setStep(3);
+        }
+    } catch (err) {
+        console.error("Verification failed.", err);
+        setStep(3); 
+    } finally {
+        setIsProcessing(false);
     }
   };
 
@@ -153,7 +145,9 @@ function PublicPrayerRequest() {
               
               <input required type="tel" placeholder="e.g. 024 123 4567" value={phoneInput} onChange={(e) => setPhoneInput(e.target.value)} className="w-full text-center text-lg border-2 border-slate-200 rounded-xl p-4 text-slate-800 focus:border-purple-600 focus:outline-none transition-colors" />
               
-              <button type="submit" className="w-full bg-purple-600 text-white py-4 rounded-xl font-bold uppercase tracking-wider hover:bg-purple-700 transition shadow-md">Continue</button>
+              <button type="submit" disabled={isProcessing} className="w-full bg-purple-600 text-white py-4 rounded-xl font-bold uppercase tracking-wider hover:bg-purple-700 transition shadow-md disabled:opacity-50">
+                {isProcessing ? "Verifying..." : "Continue"}
+              </button>
             </form>
           )}
 
