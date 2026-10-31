@@ -128,7 +128,7 @@ def create_master_account():
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "https://pcikht.delofy.com", "https://kht.delofy.com"],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
