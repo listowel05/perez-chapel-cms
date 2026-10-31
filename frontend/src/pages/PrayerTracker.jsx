@@ -62,7 +62,7 @@ function PrayerTracker() {
 
     try {
       // 1. Fetch Prayer Logs
-      const prayerRes = await fetch('http://127.0.0.1:8000/api/v1/prayer', { headers });
+      const prayerRes = await fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers });
       if (prayerRes.ok) {
         const data = await prayerRes.json();
         const formattedLogs = data.map(l => ({
@@ -80,9 +80,9 @@ function PrayerTracker() {
 
       // 2. Fetch all databases to populate the global verification roster
       const [memRes, soulRes, eaRes] = await Promise.all([
-        fetch('http://127.0.0.1:8000/api/v1/members', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/souls', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/eagles', { headers })
+        fetch('https://kht-backend.onrender.com/api/v1/members', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers })
       ]);
 
       let combined = [];
@@ -183,7 +183,7 @@ function PrayerTracker() {
     const token = localStorage.getItem('kht_token');
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/v1/prayer', {
+      const response = await fetch('https://kht-backend.onrender.com/api/v1/prayer', {
          method: 'POST', 
          headers: { 
            'Content-Type': 'application/json',
@@ -214,7 +214,7 @@ function PrayerTracker() {
     if (window.confirm("CRITICAL WARNING: Are you sure you want to permanently delete this prayer log? This action will completely erase the record from the secure database.")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/prayer/${idToDelete}`, {
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/prayer/${idToDelete}`, {
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });

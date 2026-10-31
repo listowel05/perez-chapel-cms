@@ -38,7 +38,7 @@ function MemberDirectory() {
   const fetchMembers = async () => {
     const token = localStorage.getItem('kht_token');
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/v1/members', {
+      const response = await fetch('https://kht-backend.onrender.com/api/v1/members', {
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
       });
       if (response.ok) {
@@ -122,7 +122,7 @@ function MemberDirectory() {
     if (window.confirm("WARNING: Are you sure you want to permanently delete this member? This will erase their profile from the PostgreSQL database completely.")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/members/${idToDelete}`, {
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/members/${idToDelete}`, {
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
@@ -220,7 +220,7 @@ function MemberDirectory() {
     // --- 🛡️ THE FIX: JWT SECURED POST & PUT ---
     if (selectedMember) {
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/members/${selectedMember.id}`, {
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/members/${selectedMember.id}`, {
           method: 'PUT',
           headers: { 
             'Content-Type': 'application/json',
@@ -242,7 +242,7 @@ function MemberDirectory() {
       }
     } else {
       try {
-        const response = await fetch('http://127.0.0.1:8000/api/v1/members', {
+        const response = await fetch('https://kht-backend.onrender.com/api/v1/members', {
           method: 'POST',
           headers: { 
             'Content-Type': 'application/json',

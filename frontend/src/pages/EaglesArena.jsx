@@ -69,7 +69,7 @@ function EaglesArena() {
     const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
 
     try {
-      const eaglesRes = await fetch('http://127.0.0.1:8000/api/v1/eagles', { headers });
+      const eaglesRes = await fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers });
       let eaglesData = [];
       if (eaglesRes.ok) {
          const data = await eaglesRes.json();
@@ -86,7 +86,7 @@ function EaglesArena() {
          setEagles(eaglesData);
       }
 
-      const logsRes = await fetch('http://127.0.0.1:8000/api/v1/eagles/attendance', { headers });
+      const logsRes = await fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', { headers });
       if (logsRes.ok) {
          const data = await logsRes.json();
          const logsData = data.map(l => ({
@@ -282,7 +282,7 @@ function EaglesArena() {
         }));
 
         for (const payload of bulkPayload) {
-           await fetch('http://127.0.0.1:8000/api/v1/eagles/attendance', {
+           await fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', {
              method: 'POST', 
              headers: { 
                'Content-Type': 'application/json',
@@ -331,7 +331,7 @@ function EaglesArena() {
        };
        
        try {
-         const eagleRes = await fetch('http://127.0.0.1:8000/api/v1/eagles', {
+         const eagleRes = await fetch('https://kht-backend.onrender.com/api/v1/eagles', {
            method: 'POST', 
            headers: { 
              'Content-Type': 'application/json',
@@ -358,7 +358,7 @@ function EaglesArena() {
            method: "Quick Registration" 
          };
          
-         await fetch('http://127.0.0.1:8000/api/v1/eagles/attendance', {
+         await fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', {
            method: 'POST', 
            headers: { 
              'Content-Type': 'application/json',
@@ -389,7 +389,7 @@ function EaglesArena() {
       };
       
       try {
-        const res = await fetch('http://127.0.0.1:8000/api/v1/eagles/attendance', {
+        const res = await fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', {
            method: 'POST', 
            headers: { 
              'Content-Type': 'application/json',
@@ -419,7 +419,7 @@ function EaglesArena() {
     if (window.confirm("WARNING: Are you sure you want to permanently delete this check-in log from the database?")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/eagles/attendance/${idToDelete}`, { 
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/eagles/attendance/${idToDelete}`, { 
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
@@ -450,7 +450,7 @@ function EaglesArena() {
     if (window.confirm("CRITICAL WARNING: Are you sure you want to permanently delete this member? This will erase their profile from the PostgreSQL database completely.")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/eagles/${idToDelete}`, { 
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/eagles/${idToDelete}`, { 
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
@@ -475,7 +475,7 @@ function EaglesArena() {
     
     for (const log of logsToDelete) {
        try {
-          const res = await fetch(`http://127.0.0.1:8000/api/v1/eagles/attendance/${log.id}`, { 
+          const res = await fetch(`https://kht-backend.onrender.com/api/v1/eagles/attendance/${log.id}`, { 
             method: 'DELETE',
             headers: token ? { 'Authorization': `Bearer ${token}` } : {}
           });
@@ -551,7 +551,7 @@ function EaglesArena() {
 
     if (selectedMember) {
        try {
-         const response = await fetch(`http://127.0.0.1:8000/api/v1/eagles/${selectedMember.id}`, {
+         const response = await fetch(`https://kht-backend.onrender.com/api/v1/eagles/${selectedMember.id}`, {
            method: 'PUT', 
            headers: { 
              'Content-Type': 'application/json',
@@ -566,7 +566,7 @@ function EaglesArena() {
        }
     } else {
        try {
-         const response = await fetch('http://127.0.0.1:8000/api/v1/eagles', {
+         const response = await fetch('https://kht-backend.onrender.com/api/v1/eagles', {
            method: 'POST', 
            headers: { 
              'Content-Type': 'application/json',

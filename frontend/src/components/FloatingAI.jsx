@@ -283,12 +283,12 @@ function FloatingAI({ pageKey, aiContext }) {
 
       try {
         const [memRes, eaRes, soulRes, attRes, finRes, prayRes] = await Promise.all([
-          fetch('http://127.0.0.1:8000/api/v1/members', { headers }).catch(() => null),
-          fetch('http://127.0.0.1:8000/api/v1/eagles', { headers }).catch(() => null),
-          fetch('http://127.0.0.1:8000/api/v1/souls', { headers }).catch(() => null),
-          fetch('http://127.0.0.1:8000/api/v1/attendance', { headers }).catch(() => null),
-          fetch('http://127.0.0.1:8000/api/v1/finances', { headers }).catch(() => null),
-          fetch('http://127.0.0.1:8000/api/v1/prayer', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/members', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/attendance', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/finances', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }).catch(() => null),
         ]);
 
         const members = memRes && memRes.ok ? await memRes.json() : [];

@@ -60,7 +60,7 @@ function FinancialLedger() {
 
     try {
       // Fetch Finances
-      const txnRes = await fetch('http://127.0.0.1:8000/api/v1/finances', { headers });
+      const txnRes = await fetch('https://kht-backend.onrender.com/api/v1/finances', { headers });
       if (txnRes.ok) {
         const data = await txnRes.json();
         const formattedTxns = data.map(t => ({
@@ -77,7 +77,7 @@ function FinancialLedger() {
       }
 
       // Fetch Members for the Smart Search dropdown
-      const memRes = await fetch('http://127.0.0.1:8000/api/v1/members', { headers });
+      const memRes = await fetch('https://kht-backend.onrender.com/api/v1/members', { headers });
       if (memRes.ok) {
         const data = await memRes.json();
         setAllMembers(data.map(m => ({ ...m, firstName: m.first_name, lastName: m.last_name, displayId: `KHT-${String(m.id).substring(0,4)}` })));
@@ -183,7 +183,7 @@ function FinancialLedger() {
     if (window.confirm("CRITICAL WARNING: Are you sure you want to permanently delete this financial transaction? This action will completely erase the record from the secure ledger.")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/finances/${idToDelete}`, {
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/finances/${idToDelete}`, {
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
@@ -204,7 +204,7 @@ function FinancialLedger() {
   const handleVerify = async (idToVerify) => {
     const token = localStorage.getItem('kht_token');
     try {
-      const res = await fetch(`http://127.0.0.1:8000/api/v1/finances/${idToVerify}/verify`, { 
+      const res = await fetch(`https://kht-backend.onrender.com/api/v1/finances/${idToVerify}/verify`, { 
         method: 'PUT',
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
       });
@@ -247,7 +247,7 @@ function FinancialLedger() {
     const token = localStorage.getItem('kht_token');
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/finances', {
+      const res = await fetch('https://kht-backend.onrender.com/api/v1/finances', {
          method: 'POST', 
          headers: { 
            'Content-Type': 'application/json',

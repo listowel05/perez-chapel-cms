@@ -42,11 +42,11 @@ function Dashboard() {
 
       try {
         const [memRes, eagleRes, soulRes, prayRes, attRes] = await Promise.all([
-          fetch('http://127.0.0.1:8000/api/v1/members', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/eagles', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/souls', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/prayer', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/attendance', { headers })
+          fetch('https://kht-backend.onrender.com/api/v1/members', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/attendance', { headers })
         ]);
 
         let freshLogs = [];

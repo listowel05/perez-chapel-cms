@@ -63,8 +63,8 @@ function RolesAndSettings() {
 
     try {
       const [accRes, permRes] = await Promise.all([
-        fetch('http://127.0.0.1:8000/api/v1/accounts', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/permissions', { headers })
+        fetch('https://kht-backend.onrender.com/api/v1/accounts', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/permissions', { headers })
       ]);
 
       if (accRes.ok) {
@@ -109,7 +109,7 @@ function RolesAndSettings() {
     const syncPermissions = async () => {
        const token = localStorage.getItem('kht_token');
        try {
-          await fetch('http://127.0.0.1:8000/api/v1/permissions', {
+          await fetch('https://kht-backend.onrender.com/api/v1/permissions', {
              method: 'POST', 
              headers: { 
                'Content-Type': 'application/json',
@@ -161,7 +161,7 @@ function RolesAndSettings() {
 
     if (editingAccount) {
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/accounts/${editingAccount.id}`, {
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/accounts/${editingAccount.id}`, {
            method: 'PUT', 
            headers: { 
              'Content-Type': 'application/json',
@@ -178,7 +178,7 @@ function RolesAndSettings() {
       } catch (err) { alert("Server Offline"); }
     } else {
       try {
-        const response = await fetch('http://127.0.0.1:8000/api/v1/accounts', {
+        const response = await fetch('https://kht-backend.onrender.com/api/v1/accounts', {
            method: 'POST', 
            headers: { 
              'Content-Type': 'application/json',
@@ -204,7 +204,7 @@ function RolesAndSettings() {
     const token = localStorage.getItem('kht_token');
     
     try {
-      await fetch(`http://127.0.0.1:8000/api/v1/accounts/${id}/status?status=${newStatus}`, { 
+      await fetch(`https://kht-backend.onrender.com/api/v1/accounts/${id}/status?status=${newStatus}`, { 
         method: 'PUT',
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -219,7 +219,7 @@ function RolesAndSettings() {
     if (window.confirm(`SECURITY WARNING: Are you sure you want to permanently delete the account for ${name}? This action will wipe their login credentials from the database and cannot be undone.`)) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/accounts/${id}`, { 
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/accounts/${id}`, { 
           method: 'DELETE',
           headers: { 'Authorization': `Bearer ${token}` }
         });

@@ -2,7 +2,7 @@
 import { http, HttpResponse } from 'msw';
 import { demoState, DEMO_ACCOUNTS, DEMO_PERMISSIONS } from './fakeData';
 
-// The frontend calls http://127.0.0.1:8000/api/v1/...
+// The frontend calls https://kht-backend.onrender.com/api/v1/...
 // A wildcard path catches it on any host.
 const base = '*/api/v1';
 

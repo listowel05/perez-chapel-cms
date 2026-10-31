@@ -106,12 +106,12 @@ function AttendanceLogs() {
 
     try {
       const [attRes, guestRes, sessRes, memRes, soulRes, eaRes] = await Promise.all([
-        fetch('http://127.0.0.1:8000/api/v1/attendance', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/guests', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/sessions/closed', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/members', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/souls', { headers }),
-        fetch('http://127.0.0.1:8000/api/v1/eagles', { headers })
+        fetch('https://kht-backend.onrender.com/api/v1/attendance', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/guests', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/sessions/closed', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/members', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers })
       ]);
 
       if (attRes.ok) {
@@ -351,7 +351,7 @@ function AttendanceLogs() {
     const token = localStorage.getItem('kht_token');
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/guests', {
+      const res = await fetch('https://kht-backend.onrender.com/api/v1/guests', {
         method: 'POST', 
         headers: { 
           'Content-Type': 'application/json',
@@ -498,7 +498,7 @@ function AttendanceLogs() {
     const token = localStorage.getItem('kht_token');
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/attendance', {
+      const res = await fetch('https://kht-backend.onrender.com/api/v1/attendance', {
         method: 'POST', 
         headers: { 
           'Content-Type': 'application/json',
@@ -543,7 +543,7 @@ function AttendanceLogs() {
 
     const token = localStorage.getItem('kht_token');
 
-    await fetch('http://127.0.0.1:8000/api/v1/attendance/batch', {
+    await fetch('https://kht-backend.onrender.com/api/v1/attendance/batch', {
        method: 'POST', 
        headers: {
          'Content-Type': 'application/json',
@@ -573,7 +573,7 @@ function AttendanceLogs() {
 
       try {
         await runAutoAbsent(selectedEvent, selectedDate);
-        await fetch('http://127.0.0.1:8000/api/v1/sessions/closed', {
+        await fetch('https://kht-backend.onrender.com/api/v1/sessions/closed', {
            method: 'POST', 
            headers: {
              'Content-Type': 'application/json',
@@ -602,7 +602,7 @@ function AttendanceLogs() {
 
       try {
         await runAutoAbsent(event, date);
-        await fetch('http://127.0.0.1:8000/api/v1/sessions/closed', {
+        await fetch('https://kht-backend.onrender.com/api/v1/sessions/closed', {
            method: 'POST', 
            headers: {
              'Content-Type': 'application/json',
@@ -626,7 +626,7 @@ function AttendanceLogs() {
     if (window.confirm("WARNING: Are you sure you want to permanently delete this attendance log?")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/attendance/${idToDelete}`, { 
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/attendance/${idToDelete}`, { 
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
@@ -652,7 +652,7 @@ function AttendanceLogs() {
     
     for (const log of logsToDelete) {
        try {
-          const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance/${log.id}`, { 
+          const res = await fetch(`https://kht-backend.onrender.com/api/v1/attendance/${log.id}`, { 
             method: 'DELETE',
             headers: token ? { 'Authorization': `Bearer ${token}` } : {}
           });
@@ -675,7 +675,7 @@ function AttendanceLogs() {
     
     for (const log of logsToDelete) {
        try {
-          const res = await fetch(`http://127.0.0.1:8000/api/v1/attendance/${log.id}`, { 
+          const res = await fetch(`https://kht-backend.onrender.com/api/v1/attendance/${log.id}`, { 
             method: 'DELETE',
             headers: token ? { 'Authorization': `Bearer ${token}` } : {}
           });
@@ -693,7 +693,7 @@ function AttendanceLogs() {
     if (window.confirm("WARNING: Are you sure you want to permanently delete this guest log?")) {
       const token = localStorage.getItem('kht_token');
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/guests/${idToDelete}`, { 
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/guests/${idToDelete}`, { 
           method: 'DELETE',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });

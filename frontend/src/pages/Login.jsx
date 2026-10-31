@@ -26,7 +26,7 @@ function Login() {
       alert("SECURITY PROTOCOL INITIATED: Master recovery sequence triggered. A new temporary password is being dispatched to the IT Administrator's registered email.");
       
       try {
-        await fetch('http://127.0.0.1:8000/api/v1/auth/recovery', { method: 'POST' });
+        await fetch('https://kht-backend.onrender.com/api/v1/auth/recovery', { method: 'POST' });
       } catch (err) {
         console.error("Failed to trigger recovery endpoint.");
       }
@@ -39,7 +39,7 @@ function Login() {
     setIsLoading(true);
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/v1/auth/login', {
+      const response = await fetch('https://kht-backend.onrender.com/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, password })
@@ -80,7 +80,7 @@ function Login() {
     setIsLoading(true);
     setError('');
     try {
-      const res = await fetch('http://127.0.0.1:8000/api/v1/auth/login', {
+      const res = await fetch('https://kht-backend.onrender.com/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: 'demo_admin', password: 'demo' }),

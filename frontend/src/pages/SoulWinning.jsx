@@ -45,7 +45,7 @@ function SoulWinning() {
 
   const fetchData = async () => {
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/v1/souls');
+      const response = await fetch('https://kht-backend.onrender.com/api/v1/souls');
       if (response.ok) {
         const data = await response.json();
         const formattedData = data.map(s => ({
@@ -172,7 +172,7 @@ function SoulWinning() {
     };
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/v1/souls', {
+      const response = await fetch('https://kht-backend.onrender.com/api/v1/souls', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
       });
       if (response.ok) {
@@ -216,7 +216,7 @@ function SoulWinning() {
     };
 
     try {
-      const response = await fetch(`http://127.0.0.1:8000/api/v1/souls/${selectedSoul.id}`, {
+      const response = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${selectedSoul.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -240,7 +240,7 @@ function SoulWinning() {
     
     if (window.confirm("WARNING: Are you sure you want to permanently delete this record? This will erase their profile from the PostgreSQL database completely.")) {
       try {
-        const response = await fetch(`http://127.0.0.1:8000/api/v1/souls/${idToDelete}`, {
+        const response = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${idToDelete}`, {
           method: 'DELETE'
         });
         
@@ -282,7 +282,7 @@ function SoulWinning() {
       };
       
       try {
-        const res = await fetch(`http://127.0.0.1:8000/api/v1/souls/${id}`, {
+        const res = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
         });
         if (res.ok) fetchData();
@@ -309,7 +309,7 @@ function SoulWinning() {
         };
         
         try {
-           const postRes = await fetch('http://127.0.0.1:8000/api/v1/members', {
+           const postRes = await fetch('https://kht-backend.onrender.com/api/v1/members', {
              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(memberPayload)
            });
            
@@ -318,7 +318,7 @@ function SoulWinning() {
               return alert(`Failed to migrate. They might already exist in the Member Directory: ${errorData.detail}`);
            }
            
-           await fetch(`http://127.0.0.1:8000/api/v1/souls/${id}`, {
+           await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
              method: 'DELETE'
            });
            
@@ -357,7 +357,7 @@ function SoulWinning() {
       };
       
       try {
-        const res = await fetch(`http://127.0.0.1:8000/api/v1/souls/${id}`, {
+        const res = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
         });
         if (res.ok) fetchData();

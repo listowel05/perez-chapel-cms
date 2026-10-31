@@ -17,11 +17,11 @@ function GrowthAnalytics() {
 
       try {
         const [memRes, eaRes, soulRes, finRes, prayRes] = await Promise.all([
-          fetch('http://127.0.0.1:8000/api/v1/members', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/eagles', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/souls', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/finances', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/prayer', { headers })
+          fetch('https://kht-backend.onrender.com/api/v1/members', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/finances', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers })
         ]);
 
         let members = [];

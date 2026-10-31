@@ -13,8 +13,8 @@ function AnalyticsChart() {
 
       try {
         const [attRes, eaRes] = await Promise.all([
-          fetch('http://127.0.0.1:8000/api/v1/attendance', { headers }),
-          fetch('http://127.0.0.1:8000/api/v1/eagles/attendance', { headers })
+          fetch('https://kht-backend.onrender.com/api/v1/attendance', { headers }),
+          fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', { headers })
         ]);
 
         let physicalLogs = [];
