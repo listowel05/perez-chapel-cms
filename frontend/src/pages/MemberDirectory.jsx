@@ -5,7 +5,6 @@ import FloatingAI from '../components/FloatingAI';
 function MemberDirectory() {
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const [showShareProfileModal, setShowShareProfileModal] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [selectedMember, setSelectedMember] = useState(null);
   
@@ -600,39 +599,6 @@ function MemberDirectory() {
         </div>
       )}
 
-      {showShareProfileModal && selectedMember && userPermissions.canShareQR && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[70] flex items-center justify-center p-4">
-          <div className="bg-white rounded shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-bottom">
-            <div className="bg-slate-900 p-3 flex justify-between items-center text-white">
-              <h3 className="font-bold text-xs uppercase tracking-wider">Share Profile Links</h3>
-              <button onClick={() => setShowShareProfileModal(false)} className="text-slate-400 hover:text-white">✕</button>
-            </div>
-            <div className="p-4 space-y-5">
-              
-              {/* VIEW LINK */}
-              <div>
-                <label className="block text-[9px] font-bold text-slate-500 uppercase mb-1">Read-Only View Link</label>
-                <div className="flex items-center bg-slate-50 border border-slate-300 rounded p-1">
-                  <input type="text" readOnly value={`${window.location.origin}/profile/KHT-${String(selectedMember.id).substring(0,4)}?mode=view`} className="bg-transparent flex-1 text-[10px] text-slate-600 outline-none px-2 font-mono" />
-                  <button onClick={() => handleCopy(`${window.location.origin}/profile/KHT-${String(selectedMember.id).substring(0,4)}?mode=view`, 'readonly')} className={`${linkCopied === 'readonly' ? 'bg-green-500' : 'bg-slate-800'} text-white px-2 py-1 rounded text-[9px] font-bold hover:bg-slate-700 transition uppercase tracking-wider shadow-sm`}>{linkCopied === 'readonly' ? '✓ Copied' : 'Copy'}</button>
-                </div>
-              </div>
-
-              {/* EDIT LINK */}
-              <div className="pt-4 border-t border-slate-100">
-                <label className="block text-[9px] font-bold text-indigo-600 uppercase mb-1">Member Update Link (Editable)</label>
-                <div className="flex items-center bg-indigo-50 border border-indigo-200 rounded p-1">
-                  <input type="text" readOnly value={`${window.location.origin}/profile/KHT-${String(selectedMember.id).substring(0,4)}?mode=edit`} className="bg-transparent flex-1 text-[10px] text-indigo-800 outline-none px-2 font-mono" />
-                  <button onClick={() => handleCopy(`${window.location.origin}/profile/KHT-${String(selectedMember.id).substring(0,4)}?mode=edit`, 'editable')} className={`${linkCopied === 'editable' ? 'bg-green-500' : 'bg-indigo-600'} text-white px-2 py-1 rounded text-[9px] font-bold hover:bg-indigo-500 transition uppercase tracking-wider shadow-sm`}>{linkCopied === 'editable' ? '✓ Copied' : 'Copy'}</button>
-                </div>
-                <p className="text-[8px] text-slate-500 mt-1.5 leading-relaxed">Send this secure link to the member so they can safely upload their own photo and update their employment or contact details from their phone.</p>
-              </div>
-
-            </div>
-          </div>
-        </div>
-      )}
-
       {showProfileModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex justify-end">
           <div className="bg-white w-full max-w-md h-full shadow-2xl flex flex-col animate-slide-in-right border-l border-slate-200">
@@ -642,11 +608,6 @@ function MemberDirectory() {
                 <p className="text-indigo-200 text-[9px] font-mono mt-0.5">{selectedMember ? `ID: KHT-${String(selectedMember.id).substring(0,4)}` : "Generating ID..."}</p>
               </div>
               <div className="flex items-center space-x-3">
-                {selectedMember && userPermissions.canShareQR && (
-                  <button type="button" onClick={() => setShowShareProfileModal(true)} className="bg-indigo-500 hover:bg-indigo-400 px-2 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition flex items-center shadow-sm border border-indigo-400">
-                    <span className="mr-1">🔗</span> Share
-                  </button>
-                )}
                 <button type="button" onClick={() => setShowProfileModal(false)} className="text-indigo-200 hover:text-white text-lg ml-2">✕</button>
               </div>
             </div>

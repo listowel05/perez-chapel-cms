@@ -295,7 +295,11 @@ def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db)):
     if db_member:
         raise HTTPException(status_code=400, detail="Phone number already registered in the system.")
     
-    new_member = models.Member(**member.model_dump())
+    member_data = member.model_dump()
+    if "tenant_id" not in member_data or not member_data["tenant_id"]:
+        member_data["tenant_id"] = 1
+        
+    new_member = models.Member(**member_data)
     db.add(new_member)
     db.commit()
     db.refresh(new_member)
@@ -418,7 +422,11 @@ def create_eagle(eagle: schemas.EagleCreate, db: Session = Depends(get_db)):
     if db_eagle:
         raise HTTPException(status_code=400, detail="Eagle already registered.")
     
-    new_eagle = models.Eagle(**eagle.model_dump())
+    eagle_data = eagle.model_dump()
+    if "tenant_id" not in eagle_data or not eagle_data["tenant_id"]:
+        eagle_data["tenant_id"] = 1
+        
+    new_eagle = models.Eagle(**eagle_data)
     db.add(new_eagle)
     db.commit()
     db.refresh(new_eagle)
@@ -465,7 +473,11 @@ def log_eagle_attendance(log: schemas.EagleLogCreate, db: Session = Depends(get_
     if existing:
         raise HTTPException(status_code=400, detail="Check-In already exists.")
 
-    new_log = models.EagleAttendance(**log.model_dump())
+    log_data = log.model_dump()
+    if "tenant_id" not in log_data or not log_data["tenant_id"]:
+        log_data["tenant_id"] = 1
+
+    new_log = models.EagleAttendance(**log_data)
     db.add(new_log)
     db.commit()
     db.refresh(new_log)
@@ -566,7 +578,11 @@ def create_soul(soul: schemas.SoulCreate, db: Session = Depends(get_db)):
     if db_soul:
         raise HTTPException(status_code=400, detail="Person is already in the pipeline.")
     
-    new_soul = models.Soul(**soul.model_dump())
+    soul_data = soul.model_dump()
+    if "tenant_id" not in soul_data or not soul_data["tenant_id"]:
+        soul_data["tenant_id"] = 1
+        
+    new_soul = models.Soul(**soul_data)
     db.add(new_soul)
     db.commit()
     db.refresh(new_soul)
@@ -614,7 +630,11 @@ def delete_soul(soul_id: int, db: Session = Depends(get_db), token: dict = Depen
 # 🛡️ LOCKED: Log Single Attendance (Admins Only)
 @app.post("/api/v1/attendance", response_model=schemas.AttendanceResponse)
 def log_attendance(log: schemas.AttendanceCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
-    new_log = models.AttendanceLog(**log.model_dump())
+    log_data = log.model_dump()
+    if "tenant_id" not in log_data or not log_data["tenant_id"]:
+        log_data["tenant_id"] = 1
+        
+    new_log = models.AttendanceLog(**log_data)
     db.add(new_log)
     db.commit()
     db.refresh(new_log)
@@ -638,7 +658,13 @@ def delete_attendance(log_id: int, db: Session = Depends(get_db), token: dict = 
 # 🛡️ LOCKED: Batch Log Attendance (Auto-Absence Runner)
 @app.post("/api/v1/attendance/batch")
 def log_attendance_batch(logs: list[schemas.AttendanceCreate], db: Session = Depends(get_db), token: dict = Depends(verify_token)):
-    new_logs = [models.AttendanceLog(**log.model_dump()) for log in logs]
+    new_logs = []
+    for log in logs:
+        log_data = log.model_dump()
+        if "tenant_id" not in log_data or not log_data["tenant_id"]:
+            log_data["tenant_id"] = 1
+        new_logs.append(models.AttendanceLog(**log_data))
+        
     db.add_all(new_logs)
     db.commit()
     return {"status": "success", "count": len(new_logs)}
@@ -646,7 +672,11 @@ def log_attendance_batch(logs: list[schemas.AttendanceCreate], db: Session = Dep
 # 🛡️ LOCKED: Log Guest (Admins Only)
 @app.post("/api/v1/guests", response_model=schemas.GuestResponse)
 def log_guest(guest: schemas.GuestCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
-    new_guest = models.GuestLog(**guest.model_dump())
+    guest_data = guest.model_dump()
+    if "tenant_id" not in guest_data or not guest_data["tenant_id"]:
+        guest_data["tenant_id"] = 1
+        
+    new_guest = models.GuestLog(**guest_data)
     db.add(new_guest)
     db.commit()
     db.refresh(new_guest)
@@ -673,7 +703,12 @@ def close_session(session: schemas.SessionCreate, db: Session = Depends(get_db),
     existing = db.query(models.ClosedSession).filter(models.ClosedSession.session_key == session.session_key).first()
     if existing:
         return existing
-    new_session = models.ClosedSession(**session.model_dump())
+        
+    session_data = session.model_dump()
+    if "tenant_id" not in session_data or not session_data["tenant_id"]:
+        session_data["tenant_id"] = 1
+        
+    new_session = models.ClosedSession(**session_data)
     db.add(new_session)
     db.commit()
     db.refresh(new_session)
@@ -696,7 +731,11 @@ def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db
     if existing:
         raise HTTPException(status_code=400, detail="Transaction ID already exists.")
         
-    new_txn = models.Transaction(**txn.model_dump())
+    txn_data = txn.model_dump()
+    if "tenant_id" not in txn_data or not txn_data["tenant_id"]:
+        txn_data["tenant_id"] = 1
+        
+    new_txn = models.Transaction(**txn_data)
     db.add(new_txn)
     db.commit()
     db.refresh(new_txn)
@@ -737,7 +776,11 @@ def delete_transaction(txn_id: str, db: Session = Depends(get_db), token: dict =
 # 🔓 UNLOCKED: Public Drop-box for prayer submissions via QR Link
 @app.post("/api/v1/prayer", response_model=schemas.PrayerResponse)
 def log_prayer(prayer: schemas.PrayerCreate, db: Session = Depends(get_db)):
-    new_prayer = models.PrayerLog(**prayer.model_dump())
+    prayer_data = prayer.model_dump()
+    if "tenant_id" not in prayer_data or not prayer_data["tenant_id"]:
+        prayer_data["tenant_id"] = 1
+        
+    new_prayer = models.PrayerLog(**prayer_data)
     db.add(new_prayer)
     db.commit()
     db.refresh(new_prayer)
