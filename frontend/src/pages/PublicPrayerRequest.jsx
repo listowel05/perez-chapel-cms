@@ -42,8 +42,8 @@ function PublicPrayerRequest() {
   };
 
   const submitPrayerToCloud = async (eagleId, name, requestText) => {
-    // 🛡️ THE FIX: Sending a maximal payload. Pydantic (FastAPI) will automatically
-    // extract what it needs and ignore the rest, satisfying any hidden required fields!
+    // 🛡️ THE FIX: We are now explicitly passing the 4 missing shift fields 
+    // (staff, role, start_time, end_time) that the Prayer Furnace database schema strictly demands!
     const payload = {
         member_id: eagleId,
         event: "Eagle's Arena Submission",
@@ -52,7 +52,13 @@ function PublicPrayerRequest() {
         duration: "0", 
         intensity: "Eagle Request",
         focus: requestText,
-        date: new Date().toISOString().split('T')[0]
+        date: new Date().toISOString().split('T')[0],
+        
+        // --- INJECTED SCHEMA REQUIREMENTS ---
+        staff: "System Auto-Log",
+        role: "Online Petitioner",
+        start_time: "00:00",
+        end_time: "00:00"
     };
     
     const res = await fetch('https://kht-backend.onrender.com/api/v1/prayer', {
@@ -63,7 +69,6 @@ function PublicPrayerRequest() {
     
     if (!res.ok) {
        const err = await res.json();
-       // This will now tell us EXACTLY what the backend is complaining about if it fails again
        throw new Error(err.detail ? JSON.stringify(err.detail) : "Database Schema Rejection");
     }
   };
