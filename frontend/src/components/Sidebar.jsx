@@ -1,5 +1,5 @@
 // Force Vercel Update 2
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 export const DEFAULT_MODULES = [
@@ -15,26 +15,68 @@ export const DEFAULT_MODULES = [
   { id: "chg", name: "Change Tracker", category: "System", icon: "📝", path: "/changes", permKey: "viewTracker" }
 ];
 
+// 🛡️ Reads the expiry date out of the login token. A missing, broken or expired token = NOT logged in.
+const isTokenValid = (token) => {
+  if (!token) return false;
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return !payload.exp || payload.exp * 1000 > Date.now();
+  } catch (error) {
+    return false;
+  }
+};
+
 function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [currentUser, setCurrentUser] = useState({ role: "Super Admin (IT)", name: "Listowel Owusu" });
+
+  // 🛡️ THE FIX: no more hardcoded "Super Admin" default. The user only exists if a real, valid login exists.
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const session = localStorage.getItem('kht_active_session');
+      return session && isTokenValid(localStorage.getItem('kht_token')) ? JSON.parse(session) : null;
+    } catch (error) {
+      return null;
+    }
+  });
   const [userPermissions, setUserPermissions] = useState({});
   const [showSupportModal, setShowSupportModal] = useState(false);
-  
+
   const [isOpen, setIsOpen] = useState(false);
+
+  // Always knows the current page (the 500ms timer below would otherwise see a stale value)
+  const pathRef = useRef(location.pathname);
+  pathRef.current = location.pathname;
+
+  // 🛡️ Wipes the login and sends the visitor to the login page
+  const forceLogout = () => {
+    localStorage.removeItem('kht_token');
+    localStorage.removeItem('kht_active_session');
+    setCurrentUser(null);
+    setUserPermissions({});
+    if (pathRef.current !== '/login') navigate('/login', { replace: true });
+  };
 
   const loadAuthData = () => {
     const session = localStorage.getItem('kht_active_session');
+    const token = localStorage.getItem('kht_token');
     const perms = localStorage.getItem('kht_permissions_db_v5');
 
-    if (session && perms) {
+    // 🛡️ THE FIX: no valid token + session = kicked to login (direct links like /members or /settings no longer work)
+    if (!session || !isTokenValid(token)) {
+      forceLogout();
+      return;
+    }
+
+    try {
       const parsedSession = JSON.parse(session);
-      const parsedPerms = JSON.parse(perms);
+      const parsedPerms = perms ? JSON.parse(perms) : {};
       const currentRolePerms = parsedPerms[parsedSession.role] || {};
-      
-      setCurrentUser(prev => prev.role !== parsedSession.role ? parsedSession : prev);
+
+      setCurrentUser(prev => (!prev || prev.role !== parsedSession.role) ? parsedSession : prev);
       setUserPermissions(prev => JSON.stringify(prev) !== JSON.stringify(currentRolePerms) ? currentRolePerms : prev);
+    } catch (error) {
+      forceLogout();
     }
   };
 
@@ -88,7 +130,10 @@ function Sidebar() {
     // Destroy all security tokens
     localStorage.removeItem('kht_token');
     localStorage.removeItem('kht_active_session');
-    
+
+    // 🛡️ THE FIX: tell the rest of the app the login is gone (Login.jsx fires this same event on login)
+    window.dispatchEvent(new Event('kht_auth_changed'));
+
     // Kick user to login page
     navigate('/login', { replace: true });
   };

@@ -21,10 +21,53 @@ import PublicRegistration from './pages/PublicRegistration';
 import PublicProfile from './pages/PublicProfile';
 
 // --- THE SECURITY BOUNCER ---
-const ProtectedRoute = ({ children }) => {
+// 🛡️ Reads the data (role, expiry date) out of the login token. Returns null for a missing or broken token.
+const getTokenPayload = (token) => {
+  if (!token) return null;
+  try {
+    const data = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return data && typeof data === 'object' ? data : null;
+  } catch (error) {
+    return null;
+  }
+};
+
+// A missing, broken or expired token = NOT logged in.
+const isTokenValid = (token) => {
+  const payload = getTokenPayload(token);
+  return !!payload && (!payload.exp || payload.exp * 1000 > Date.now());
+};
+
+// 🛡️ Same rule as the sidebar: Super Admin (IT) opens everything; every other role needs
+// the matching permission switched on in Roles & Settings.
+const hasRoutePermission = (token, permKey) => {
+  const payload = getTokenPayload(token);
+  const role = payload ? payload.role : null;
+  if (role === "Super Admin (IT)") return true;
+  try {
+    const perms = JSON.parse(localStorage.getItem('kht_permissions_db_v5')) || {};
+    return !!(perms[role] && perms[role][permKey]);
+  } catch (error) {
+    return false;
+  }
+};
+
+const ProtectedRoute = ({ children, permKey }) => {
   const token = localStorage.getItem('kht_token');
-  if (!token) {
+  const session = localStorage.getItem('kht_active_session');
+
+  // 🛡️ A login only counts when BOTH the session and an unexpired token exist.
+  // (Before, any leftover token - even an expired or half-cleared one - was enough to walk in.)
+  if (!session || !isTokenValid(token)) {
+    localStorage.removeItem('kht_token');
+    localStorage.removeItem('kht_active_session');
     return <Navigate to="/login" replace />;
+  }
+
+  // 🛡️ THE FIX: logged in is not enough - this role must also have access to THIS page.
+  // Typing a URL like /settings no longer bypasses the permissions the sidebar already enforces.
+  if (permKey && !hasRoutePermission(token, permKey)) {
+    return <Navigate to="/dashboard" replace />;
   }
   return children;
 };
@@ -115,16 +158,16 @@ function App() {
         
         {/* --- PROTECTED ROUTES --- */}
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/members" element={<ProtectedRoute><MemberDirectory /></ProtectedRoute>} />
-        <Route path="/soul-winning" element={<ProtectedRoute><SoulWinning /></ProtectedRoute>} />
-        <Route path="/eagles-arena" element={<ProtectedRoute><EaglesArena /></ProtectedRoute>} />
-        <Route path="/attendance" element={<ProtectedRoute><AttendanceLogs /></ProtectedRoute>} />
-        <Route path="/finances" element={<ProtectedRoute><FinancialLedger /></ProtectedRoute>} />
-        <Route path="/prayer" element={<ProtectedRoute><PrayerTracker /></ProtectedRoute>} />
-        <Route path="/analytics" element={<ProtectedRoute><GrowthAnalytics /></ProtectedRoute>} />
-        <Route path="/settings" element={<ProtectedRoute><RolesAndSettings /></ProtectedRoute>} />
-        <Route path="/changes" element={<ProtectedRoute><ChangeTracker /></ProtectedRoute>} />
-        <Route path="/bible" element={<ProtectedRoute><BibleReader /></ProtectedRoute>} />
+        <Route path="/members" element={<ProtectedRoute permKey="viewDirectory"><MemberDirectory /></ProtectedRoute>} />
+        <Route path="/soul-winning" element={<ProtectedRoute permKey="viewSoulWinning"><SoulWinning /></ProtectedRoute>} />
+        <Route path="/eagles-arena" element={<ProtectedRoute permKey="viewEaglesArena"><EaglesArena /></ProtectedRoute>} />
+        <Route path="/attendance" element={<ProtectedRoute permKey="viewAttendance"><AttendanceLogs /></ProtectedRoute>} />
+        <Route path="/finances" element={<ProtectedRoute permKey="viewFinance"><FinancialLedger /></ProtectedRoute>} />
+        <Route path="/prayer" element={<ProtectedRoute permKey="viewPrayer"><PrayerTracker /></ProtectedRoute>} />
+        <Route path="/analytics" element={<ProtectedRoute permKey="viewAnalytics"><GrowthAnalytics /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute permKey="manageRoles"><RolesAndSettings /></ProtectedRoute>} />
+        <Route path="/changes" element={<ProtectedRoute permKey="viewTracker"><ChangeTracker /></ProtectedRoute>} />
+        <Route path="/bible" element={<ProtectedRoute permKey="viewBible"><BibleReader /></ProtectedRoute>} />
       </Routes>
     </Router>
   );

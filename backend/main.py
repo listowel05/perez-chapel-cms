@@ -78,6 +78,11 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Verifies an incoming token (REJECTS any request without a valid JWT)"""
     try:
         payload = jwt.decode(credentials.credentials, JWT_SECRET_KEY, algorithms=[ALGORITHM])
+        # 🛡️ THE FIX: only real login tokens (issued by /auth/login) carry "sub" and "role".
+        # Public magic-link tokens are signed with the same secret, so without this check
+        # any member's profile link could be used as an admin token on every locked route.
+        if not payload.get("sub") or not payload.get("role"):
+            raise HTTPException(status_code=401, detail="Invalid Security Token.")
         return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Security Token has expired. Please log in again.")
@@ -232,6 +237,25 @@ def get_public_profile(token: str, db: Session = Depends(get_db)):
             
     raise HTTPException(status_code=404, detail="Profile not found.")
 
+# 🛡️ Only these fields can be changed through a public magic link (exactly what the public profile form shows).
+# Everything else (role, cohort, tenant_id, join_date, departments, ...) can only be changed by an admin.
+PUBLIC_EDITABLE_FIELDS = ("avatar", "title", "first_name", "last_name", "gender", "phone", "whatsapp", "email", "location")
+PUBLIC_REQUIRED_FIELDS = ("first_name", "last_name", "gender", "phone")
+
+def apply_public_profile_update(record, update_data: dict):
+    """Copies ONLY the whitelisted fields onto the record, then sends it back to 'Pending' for admin approval."""
+    for key in PUBLIC_EDITABLE_FIELDS:
+        if key not in update_data:
+            continue
+        val = update_data[key]
+        if val is not None and not isinstance(val, str):
+            continue  # ignore anything that isn't plain text
+        if key in PUBLIC_REQUIRED_FIELDS and not (val or "").strip():
+            continue  # required fields can never be blanked out
+        setattr(record, key, val)
+    if hasattr(record, "status"):
+        record.status = "Pending"
+
 @app.put("/api/v1/public/profile/{token}")
 def update_public_profile(token: str, update_data: dict, db: Session = Depends(get_db)):
     """Public profile edit that verifies magic token and forces status to 'Pending'"""
@@ -242,29 +266,19 @@ def update_public_profile(token: str, update_data: dict, db: Session = Depends(g
     if entity_type == "soul":
         soul = db.query(models.Soul).filter(models.Soul.id == entity_id).first()
         if soul:
-            for key, val in update_data.items():
-                if key not in ('id', 'status'):
-                    setattr(soul, key, val)
+            apply_public_profile_update(soul, update_data)
             db.commit()
             return {"status": "success", "message": "Changes submitted for admin approval."}
     elif entity_type == "eagle":
         eagle = db.query(models.Eagle).filter(models.Eagle.id == entity_id).first()
         if eagle:
-            for key, val in update_data.items():
-                if key not in ('id', 'status'):
-                    setattr(eagle, key, val)
-            if hasattr(eagle, "status"):
-                eagle.status = "Pending"
+            apply_public_profile_update(eagle, update_data)
             db.commit()
             return {"status": "success", "message": "Changes submitted for admin approval."}
     elif entity_type == "member":
         member = db.query(models.Member).filter(models.Member.id == entity_id).first()
         if member:
-            for key, val in update_data.items():
-                if key not in ('id', 'status'):
-                    setattr(member, key, val)
-            if hasattr(member, "status"):
-                member.status = "Pending"
+            apply_public_profile_update(member, update_data)
             db.commit()
             return {"status": "success", "message": "Changes submitted for admin approval."}
             
