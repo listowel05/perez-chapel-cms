@@ -97,7 +97,7 @@ function PublicRegistration() {
         location: form.get("location") || null,
         sponsor: form.get("sponsor") || "Unknown",
         date: new Date().toISOString().split('T')[0],
-        status: "First-Time Visitor", // Start of the pipeline
+        status: "Pending", // Sent to pending for Admin Approval
         attendance_count: 1
       };
     } else {
@@ -238,8 +238,8 @@ function PublicRegistration() {
             {/* SOUL WINNING SPECIFIC: SPONSOR */}
             {isSoulWinning && (
               <div className="pt-4 border-t border-slate-200">
-                <label className="block text-[10px] font-bold text-orange-600 uppercase mb-1">Who invited you? (Name of Member)</label>
-                <input required name="sponsor" type="text" placeholder="e.g. Bro. Daniel" className={`w-full border border-orange-200 bg-orange-50/30 rounded-lg p-2.5 text-sm text-slate-700 focus:border-${themeColor}-500 focus:outline-none`} />
+                <label className="block text-[10px] font-bold text-orange-600 uppercase mb-1">Who invited you? (Name of Member) - Optional</label>
+                <input name="sponsor" type="text" placeholder="e.g. Bro. Daniel" className={`w-full border border-orange-200 bg-orange-50/30 rounded-lg p-2.5 text-sm text-slate-700 focus:border-${themeColor}-500 focus:outline-none`} />
               </div>
             )}
 

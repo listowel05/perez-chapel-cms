@@ -15,7 +15,7 @@ function SoulWinning() {
   const [linkCopied, setLinkCopied] = useState('');
   const [previewImage, setPreviewImage] = useState(null);
   const [largePreviewSrc, setLargePreviewSrc] = useState(null);
-  const [isUploading, setIsUploading] = useState(false); // New Cloudinary Loading State
+  const [isUploading, setIsUploading] = useState(false); 
   
   const [filterStatus, setFilterStatus] = useState('All');
   const [sortBy, setSortBy] = useState('Newest');
@@ -44,8 +44,11 @@ function SoulWinning() {
   const [isLoading, setIsLoading] = useState(true);
 
   const fetchData = async () => {
+    const token = localStorage.getItem('kht_token');
     try {
-      const response = await fetch('https://kht-backend.onrender.com/api/v1/souls');
+      const response = await fetch('https://kht-backend.onrender.com/api/v1/souls', {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
       if (response.ok) {
         const data = await response.json();
         const formattedData = data.map(s => ({
@@ -84,6 +87,7 @@ function SoulWinning() {
   const totalWon = processedSouls.length;
   const firstTimers = processedSouls.filter(s => s.status === 'First-Time Visitor').length;
   const readyToIntegrate = processedSouls.filter(s => s.status === 'Ready for Integration').length;
+  const pendingSouls = souls.filter(s => s.status === 'Pending').length;
 
   const handleCopy = (text, id) => {
     navigator.clipboard.writeText(text);
@@ -108,7 +112,7 @@ function SoulWinning() {
       });
       const data = await res.json();
       if (data.secure_url) {
-        setPreviewImage(data.secure_url); // Store the tiny URL instead of a massive Base64 string!
+        setPreviewImage(data.secure_url); 
       } else {
         alert("Cloudinary Upload Failed. Check your connection.");
       }
@@ -165,7 +169,7 @@ function SoulWinning() {
       work_school_location: form.get("workSchoolLocation") || null,
       location: form.get("location") || null,
       work: form.get("work") || null,
-      sponsor: form.get("sponsor"),
+      sponsor: form.get("sponsor") || "Unknown",
       date: new Date().toISOString().split('T')[0],
       status: "First-Time Visitor", 
       attendance_count: 1
@@ -197,7 +201,7 @@ function SoulWinning() {
     }
 
     const payload = {
-      avatar: previewImage, // Send Cloudinary URL to database
+      avatar: previewImage,
       title: form.get("title") || null,
       first_name: form.get("firstName"),
       last_name: form.get("lastName"),
@@ -209,7 +213,7 @@ function SoulWinning() {
       work_school_location: form.get("workSchoolLocation") || null,
       location: form.get("location") || null,
       work: form.get("work") || null,
-      sponsor: form.get("sponsor"),
+      sponsor: form.get("sponsor") || "Unknown",
       date: selectedSoul.date,
       status: selectedSoul.status,
       attendance_count: selectedSoul.attendanceCount
@@ -260,7 +264,24 @@ function SoulWinning() {
     const currentIndex = PIPELINE_STAGES.indexOf(currentStatus);
     const soul = souls.find(s => s.id === id);
     
-    if (currentIndex < PIPELINE_STAGES.length - 1) {
+    if (currentStatus === "Pending") {
+      const payload = {
+        ...soul,
+        status: "First-Time Visitor"
+      };
+      
+      try {
+        const res = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          fetchData();
+          if (pendingSouls === 1) setFilterStatus('All');
+        }
+        else alert("Failed to approve soul in database.");
+      } catch (err) { alert("Server error."); }
+    }
+    else if (currentIndex < PIPELINE_STAGES.length - 1) {
       const newStatus = PIPELINE_STAGES[currentIndex + 1];
       const payload = {
         avatar: soul.avatar,
@@ -399,6 +420,7 @@ function SoulWinning() {
       case 'Integration Class': return 'bg-purple-100 text-purple-700 border-purple-200';
       case 'Ready for Integration': return 'bg-emerald-100 text-emerald-800 border-emerald-300 font-black';
       case 'Integrated': return 'bg-slate-800 text-white border-slate-900 font-black';
+      case 'Pending': return 'bg-orange-100 text-orange-700 border-orange-200 font-bold';
       default: return 'bg-slate-100 text-slate-700';
     }
   };
@@ -428,8 +450,18 @@ function SoulWinning() {
           
           <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:gap-0 md:space-x-2">
             
+            {pendingSouls > 0 && filterStatus !== 'Pending' && (
+              <button 
+                onClick={() => setFilterStatus('Pending')} 
+                className="mr-2 px-3 py-1 bg-orange-100 text-orange-700 border border-orange-400 rounded text-[10px] font-bold uppercase tracking-wider animate-pulse flex items-center shadow-md hover:bg-orange-200 transition"
+              >
+                <span className="mr-1.5 text-xs">⚠️</span> {pendingSouls} Pending
+              </button>
+            )}
+
             <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-2 py-1 bg-white border border-slate-300 text-slate-700 rounded outline-none focus:border-indigo-500 text-[10px] shadow-sm cursor-pointer font-bold uppercase tracking-wider">
               <option value="All">All Pipeline Stages</option>
+              <option value="Pending" className="text-orange-600 font-bold">Pending Approvals ({pendingSouls}) ⚠️</option>
               {PIPELINE_STAGES.map(stage => <option key={stage} value={stage}>{stage}</option>)}
               <option value="Integrated">Stuck / Integrated</option>
             </select>
@@ -487,13 +519,16 @@ function SoulWinning() {
               {isLoading ? (
                 <tr><td colSpan="4" className="p-12 text-center text-slate-500 text-xs font-bold uppercase tracking-widest"><span className="animate-pulse">Loading Live Cloud Data...</span></td></tr>
               ) : processedSouls.map((soul) => (
-                <tr key={soul.id} className="hover:bg-slate-50 transition-colors group">
+                <tr key={soul.id} className={`transition-colors group ${soul.status === 'Pending' ? 'bg-orange-50/50 hover:bg-orange-50' : 'hover:bg-slate-50'}`}>
                   <td className="p-2.5 flex items-center border-r border-slate-100">
                     <div onClick={() => { if (soul.avatar) setLargePreviewSrc(soul.avatar); }} className={`h-7 w-7 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center font-bold mr-2 text-[10px] overflow-hidden ${soul.avatar ? 'cursor-zoom-in hover:opacity-80 transition' : ''}`}>
                       {soul.avatar ? <img src={soul.avatar} alt="avatar" className="h-full w-full object-cover" /> : soul?.firstName?.charAt(0) || "👤"}
                     </div>
                     <div>
-                      <div className="font-bold text-slate-800 leading-tight">{soul.title ? `${soul.title} ` : ''}{soul.firstName} {soul.lastName}</div>
+                      <div className="font-bold text-slate-800 leading-tight">
+                        {soul.title ? `${soul.title} ` : ''}{soul.firstName} {soul.lastName}
+                        {soul.status === 'Pending' && <span className="ml-2 px-1 py-0.5 bg-orange-100 text-orange-700 rounded text-[7px] uppercase tracking-widest border border-orange-200">Awaiting Approval</span>}
+                      </div>
                       <div className="text-[9px] text-slate-500 font-medium mt-0.5">{soul.gender} • {soul.phone}</div>
                     </div>
                   </td>
@@ -518,32 +553,41 @@ function SoulWinning() {
                   </td>
                   <td className="p-2.5 text-right">
                     <div className="flex items-center justify-end space-x-2">
-                      <button onClick={() => openProfile(soul)} className="text-slate-500 hover:text-indigo-600 font-bold text-[9px] uppercase tracking-wider transition-colors">
-                        Profile
-                      </button>
-                      
-                      {soul.status !== 'First-Time Visitor' && soul.status !== 'Integrated' && (
-                        <button onClick={() => regressStatus(soul.id, soul.status)} className="px-2 py-1 bg-slate-50 text-slate-500 border border-slate-200 rounded text-[8px] font-bold uppercase tracking-widest hover:bg-slate-100 transition shadow-sm">
-                          Reverse
-                        </button>
-                      )}
+                      {soul.status === 'Pending' ? (
+                        <>
+                          <button onClick={() => advanceStatus(soul.id, soul.status)} className="text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-1 rounded border border-emerald-300 font-bold text-[9px] uppercase tracking-wider transition-colors shadow-sm">Approve</button>
+                          <button onClick={() => handleDelete(soul.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors px-2 py-1">Reject</button>
+                        </>
+                      ) : (
+                        <>
+                          <button onClick={() => openProfile(soul)} className="text-slate-500 hover:text-indigo-600 font-bold text-[9px] uppercase tracking-wider transition-colors">
+                            Profile
+                          </button>
+                          
+                          {soul.status !== 'First-Time Visitor' && soul.status !== 'Integrated' && (
+                            <button onClick={() => regressStatus(soul.id, soul.status)} className="px-2 py-1 bg-slate-50 text-slate-500 border border-slate-200 rounded text-[8px] font-bold uppercase tracking-widest hover:bg-slate-100 transition shadow-sm">
+                              Reverse
+                            </button>
+                          )}
 
-                      {soul.status !== 'Ready for Integration' && soul.status !== 'Integrated' && (
-                        <button onClick={() => advanceStatus(soul.id, soul.status)} className="px-2 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[8px] font-bold uppercase tracking-widest hover:bg-indigo-100 transition shadow-sm">
-                          Advance
-                        </button>
-                      )}
-                      
-                      {soul.status === 'Ready for Integration' && (
-                        <button onClick={() => advanceStatus(soul.id, soul.status)} className="px-2 py-1 bg-emerald-600 text-white border border-emerald-700 rounded text-[8px] font-bold uppercase tracking-widest hover:bg-emerald-700 transition shadow-sm animate-pulse">
-                          Integrate
-                        </button>
-                      )}
-                      
-                      {userPermissions.canDelete && (
-                        <button onClick={() => handleDelete(soul.id)} className={`font-bold text-[9px] uppercase tracking-wider transition-colors ${soul.status === 'Integrated' ? 'text-red-500 px-2 py-1 bg-red-50 border border-red-200 rounded shadow-sm' : 'text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100'}`}>
-                          Delete
-                        </button>
+                          {soul.status !== 'Ready for Integration' && soul.status !== 'Integrated' && (
+                            <button onClick={() => advanceStatus(soul.id, soul.status)} className="px-2 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded text-[8px] font-bold uppercase tracking-widest hover:bg-indigo-100 transition shadow-sm">
+                              Advance
+                            </button>
+                          )}
+                          
+                          {soul.status === 'Ready for Integration' && (
+                            <button onClick={() => advanceStatus(soul.id, soul.status)} className="px-2 py-1 bg-emerald-600 text-white border border-emerald-700 rounded text-[8px] font-bold uppercase tracking-widest hover:bg-emerald-700 transition shadow-sm animate-pulse">
+                              Integrate
+                            </button>
+                          )}
+                          
+                          {userPermissions.canDelete && (
+                            <button onClick={() => handleDelete(soul.id)} className={`font-bold text-[9px] uppercase tracking-wider transition-colors ${soul.status === 'Integrated' ? 'text-red-500 px-2 py-1 bg-red-50 border border-red-200 rounded shadow-sm' : 'text-red-400 hover:text-red-600 opacity-0 group-hover:opacity-100'}`}>
+                              Delete
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </td>
@@ -687,8 +731,8 @@ function SoulWinning() {
                 <input required name="location" type="text" className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-orange-500 focus:outline-none" />
               </div>
               <div className="border-t border-slate-100 pt-3 mt-1 mb-4">
-                <label className="block text-[9px] font-bold text-indigo-600 uppercase mb-1">Brought By (Evangelist / Member)</label>
-                <input required name="sponsor" type="text" className="w-full border border-indigo-200 bg-indigo-50/30 rounded p-1.5 text-[11px] text-slate-700 focus:border-indigo-500 focus:outline-none" />
+                <label className="block text-[9px] font-bold text-indigo-600 uppercase mb-1">Brought By (Evangelist / Member) - Optional</label>
+                <input name="sponsor" type="text" className="w-full border border-indigo-200 bg-indigo-50/30 rounded p-1.5 text-[11px] text-slate-700 focus:border-indigo-500 focus:outline-none" />
               </div>
               <div className="pt-2 flex justify-end space-x-2 border-t border-slate-100">
                 <button type="button" onClick={() => setShowLogModal(false)} className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 transition text-[9px] font-bold uppercase tracking-wider">Cancel</button>
@@ -811,8 +855,8 @@ function SoulWinning() {
                   <input required name="location" type="text" defaultValue={selectedSoul.location} className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-indigo-500 focus:outline-none" />
                 </div>
                 <div className="border-t border-slate-100 pt-3 mt-1 mb-3">
-                  <label className="block text-[9px] font-bold text-indigo-600 uppercase mb-1">Brought By (Evangelist / Member)</label>
-                  <input required name="sponsor" type="text" defaultValue={selectedSoul.sponsor} className="w-full border border-indigo-200 bg-indigo-50/30 rounded p-1.5 text-[11px] text-slate-700 focus:border-indigo-500 focus:outline-none" />
+                  <label className="block text-[9px] font-bold text-indigo-600 uppercase mb-1">Brought By (Evangelist / Member) - Optional</label>
+                  <input name="sponsor" type="text" defaultValue={selectedSoul.sponsor} className="w-full border border-indigo-200 bg-indigo-50/30 rounded p-1.5 text-[11px] text-slate-700 focus:border-indigo-500 focus:outline-none" />
                 </div>
               </div>
 
