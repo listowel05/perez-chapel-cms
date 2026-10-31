@@ -42,11 +42,14 @@ function PublicPrayerRequest() {
   };
 
   const submitPrayerToCloud = async (eagleId, name, requestText) => {
-    // 🛡️ THE FIX: We inject the ID into the Name field so it saves securely in the database
-    // without requiring schema changes. EaglesArena.jsx will decode this.
+    // 🛡️ THE FIX: Sending a maximal payload. Pydantic (FastAPI) will automatically
+    // extract what it needs and ignore the rest, satisfying any hidden required fields!
     const payload = {
+        member_id: eagleId,
+        event: "Eagle's Arena Submission",
+        time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
         name: `[${eagleId}] ${name}`, 
-        duration: 0, // We use duration 0 to mean "Pending", and 1 to mean "Answered"
+        duration: "0", 
         intensity: "Eagle Request",
         focus: requestText,
         date: new Date().toISOString().split('T')[0]
@@ -59,7 +62,9 @@ function PublicPrayerRequest() {
     });
     
     if (!res.ok) {
-       throw new Error("Failed to save to database");
+       const err = await res.json();
+       // This will now tell us EXACTLY what the backend is complaining about if it fails again
+       throw new Error(err.detail ? JSON.stringify(err.detail) : "Database Schema Rejection");
     }
   };
 
@@ -72,7 +77,7 @@ function PublicPrayerRequest() {
       await submitPrayerToCloud(foundMember.displayId, `${foundMember.firstName} ${foundMember.lastName}`, form.get("requestText"));
       setStep(4);
     } catch(err) {
-      alert("Submission failed. Server offline.");
+      alert(`Submission failed: ${err.message}`);
     } finally {
       setIsProcessing(false);
     }
@@ -83,7 +88,6 @@ function PublicPrayerRequest() {
     setIsProcessing(true);
     const form = new FormData(e.target);
 
-    // 1. Create them as a "Pending" Eagle
     const eaglePayload = {
       first_name: form.get("firstName"),
       last_name: form.get("lastName"),
@@ -108,7 +112,6 @@ function PublicPrayerRequest() {
           eagleData = await res.json();
       }
 
-      // 2. Submit the Prayer Request attached to their new ID
       const eagleId = eagleData ? `EA-${String(eagleData.id).substring(0,4)}` : "EA-PENDING";
       const name = `${form.get("firstName")} ${form.get("lastName")}`;
       
@@ -117,7 +120,7 @@ function PublicPrayerRequest() {
       setFoundMember({ firstName: form.get("firstName") });
       setStep(4);
     } catch(err) {
-      alert("Submission failed. Server offline.");
+      alert(`Submission failed: ${err.message}`);
     } finally {
       setIsProcessing(false);
     }
