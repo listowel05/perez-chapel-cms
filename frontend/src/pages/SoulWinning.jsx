@@ -175,9 +175,16 @@ function SoulWinning() {
       attendance_count: 1
     };
 
+    const token = localStorage.getItem('kht_token');
+
     try {
       const response = await fetch('https://kht-backend.onrender.com/api/v1/souls', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        method: 'POST', 
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': token ? `Bearer ${token}` : ''
+        }, 
+        body: JSON.stringify(payload)
       });
       if (response.ok) {
         fetchData();
@@ -219,10 +226,15 @@ function SoulWinning() {
       attendance_count: selectedSoul.attendanceCount
     };
 
+    const token = localStorage.getItem('kht_token');
+
     try {
       const response = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${selectedSoul.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': token ? `Bearer ${token}` : ''
+        },
         body: JSON.stringify(payload)
       });
 
@@ -243,9 +255,11 @@ function SoulWinning() {
     if (!userPermissions.canDelete) return alert("Access Denied: You do not have permission to delete pipeline records.");
     
     if (window.confirm("WARNING: Are you sure you want to permanently delete this record? This will erase their profile from the PostgreSQL database completely.")) {
+      const token = localStorage.getItem('kht_token');
       try {
         const response = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${idToDelete}`, {
-          method: 'DELETE'
+          method: 'DELETE',
+          headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
         
         if (response.ok) {
@@ -263,6 +277,7 @@ function SoulWinning() {
   const advanceStatus = async (id, currentStatus) => {
     const currentIndex = PIPELINE_STAGES.indexOf(currentStatus);
     const soul = souls.find(s => s.id === id);
+    const token = localStorage.getItem('kht_token');
     
     if (currentStatus === "Pending") {
       const payload = {
@@ -272,7 +287,12 @@ function SoulWinning() {
       
       try {
         const res = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          method: 'PUT', 
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': token ? `Bearer ${token}` : ''
+          }, 
+          body: JSON.stringify(payload)
         });
         if (res.ok) {
           fetchData();
@@ -304,7 +324,12 @@ function SoulWinning() {
       
       try {
         const res = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          method: 'PUT', 
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': token ? `Bearer ${token}` : ''
+          }, 
+          body: JSON.stringify(payload)
         });
         if (res.ok) fetchData();
         else alert("Failed to update status in database.");
@@ -331,7 +356,12 @@ function SoulWinning() {
         
         try {
            const postRes = await fetch('https://kht-backend.onrender.com/api/v1/members', {
-             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(memberPayload)
+             method: 'POST', 
+             headers: { 
+               'Content-Type': 'application/json',
+               'Authorization': token ? `Bearer ${token}` : ''
+             }, 
+             body: JSON.stringify(memberPayload)
            });
            
            if (!postRes.ok) {
@@ -340,7 +370,8 @@ function SoulWinning() {
            }
            
            await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
-             method: 'DELETE'
+             method: 'DELETE',
+             headers: token ? { 'Authorization': `Bearer ${token}` } : {}
            });
            
            fetchData();
@@ -355,6 +386,7 @@ function SoulWinning() {
   const regressStatus = async (id, currentStatus) => {
     const currentIndex = PIPELINE_STAGES.indexOf(currentStatus);
     const soul = souls.find(s => s.id === id);
+    const token = localStorage.getItem('kht_token');
     
     if (currentIndex > 0) {
       const newStatus = PIPELINE_STAGES[currentIndex - 1];
@@ -379,7 +411,12 @@ function SoulWinning() {
       
       try {
         const res = await fetch(`https://kht-backend.onrender.com/api/v1/souls/${id}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          method: 'PUT', 
+          headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': token ? `Bearer ${token}` : ''
+          }, 
+          body: JSON.stringify(payload)
         });
         if (res.ok) fetchData();
         else alert("Failed to reverse status in database.");
