@@ -1,0 +1,850 @@
+import os
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from database import engine, Base, get_db
+import models
+import schemas
+import smtplib
+from email.mime.text import MIMEText
+import random
+import string
+import datetime
+import jwt
+from pydantic import BaseModel
+from dotenv import load_dotenv
+import bcrypt
+from sqlalchemy import inspect as sa_inspect
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import ssl
+
+# 1. Force load the secrets from the .env file in the exact same directory
+load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
+
+# Initialize database tables
+models.Base.metadata.create_all(bind=engine)
+
+
+# ==========================================
+# --- BCRYPT SECURITY ENGINE ---
+# ==========================================
+
+def hash_password(plain_password: str) -> str:
+    """Scrambles a plaintext password into a salted Bcrypt hash (always 60 characters)."""
+    return bcrypt.hashpw(plain_password.encode("utf-8")[:72], bcrypt.gensalt(rounds=12)).decode("utf-8")
+
+def is_hashed_password(stored_password) -> bool:
+    """True when the stored value is already a Bcrypt hash (False means an old plaintext password)."""
+    return (
+        isinstance(stored_password, str)
+        and len(stored_password) == 60
+        and stored_password.startswith(("$2a$", "$2b$", "$2y$"))
+    )
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Checks a typed password against a stored Bcrypt hash."""
+    try:
+        return bcrypt.checkpw(plain_password.encode("utf-8")[:72], hashed_password.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False
+
+def mask_account(account) -> dict:
+    """Builds a safe copy of an account for the frontend with the password replaced by 'ENCRYPTED'.
+    Works on a plain dict copy, so the real database row is never modified."""
+    safe = {attr.key: getattr(account, attr.key) for attr in sa_inspect(account).mapper.column_attrs}
+    if safe.get("password"):
+        safe["password"] = "ENCRYPTED"
+    return safe
+
+
+# ==========================================
+# --- 🛡️ JWT AUTHENTICATION ENGINE ---
+# ==========================================
+
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "fallback-secret-key-change-in-production")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 1440 # 24 Hours
+
+security = HTTPBearer()
+
+def create_access_token(data: dict):
+    """Generates a timed cryptographic JSON Web Token"""
+    to_encode = data.copy()
+    expire = datetime.datetime.utcnow() + datetime.timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=ALGORITHM)
+
+def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Verifies an incoming token (REJECTS any request without a valid JWT)"""
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET_KEY, algorithms=[ALGORITHM])
+        return payload
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Security Token has expired. Please log in again.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid Security Token.")
+
+
+# Initialize the FastAPI application
+app = FastAPI(
+    title="Kingdom Hill Temple API",
+    description="Backend engine for the PCI KHT Management System",
+    version="1.0.0"
+)
+
+@app.on_event("startup")
+def create_master_account():
+    # Safer database connection for startup events
+    db = next(get_db())
+    try:
+        master_phone = os.getenv("MASTER_ADMIN_PHONE")
+        
+        print("\n--- SYSTEM BOOT ---")
+        if not master_phone:
+            print("❌ ERROR: .env file not found or MASTER_ADMIN_PHONE is missing!")
+            print("System will boot, but Master Account cannot be verified.")
+            return
+            
+        master = db.query(models.SystemAccount).filter(models.SystemAccount.phone == master_phone).first()
+        if not master:
+            print(f"⚙️ Master Account {master_phone} not found. Injecting into database...")
+            new_master = models.SystemAccount(
+                name="Listowel Owusu",
+                phone=master_phone,
+                email=os.getenv("MASTER_ADMIN_EMAIL"),
+                role="Super Admin (IT)",
+                password=hash_password(os.getenv("MASTER_ADMIN_PASSWORD")) if os.getenv("MASTER_ADMIN_PASSWORD") else None,
+                status="Active",
+                tenant_id=1
+            )
+            db.add(new_master)
+            db.commit()
+            print("✅ Master Account Successfully Created!")
+        else:
+            print(f"✅ Master Account {master_phone} Verified.")
+        print("-------------------\n")
+    finally:
+        db.close()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "https://pcikht.delofy.com", "https://kht.delofy.com"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/")
+def root_health_check():
+    return {
+        "status": "online",
+        "message": "Welcome to the Kingdom Hill Temple API. The serverless engine is running perfectly."
+    }
+
+
+# ==========================================
+# --- MEMBER DIRECTORY API ROUTES ---
+# ==========================================
+
+# 🛡️ LOCKED: Create Member (Admins Only)
+@app.post("/api/v1/members", response_model=schemas.MemberResponse)
+def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_member = db.query(models.Member).filter(models.Member.phone == member.phone).first()
+    if db_member:
+        raise HTTPException(status_code=400, detail="Phone number already registered in the system.")
+    
+    new_member = models.Member(**member.model_dump())
+    db.add(new_member)
+    db.commit()
+    db.refresh(new_member)
+
+    # 🤖 BI-DIRECTIONAL SYNC
+    if new_member.cohort == "Both (Dual Member)":
+        existing_eagle = db.query(models.Eagle).filter(models.Eagle.phone == new_member.phone).first()
+        if not existing_eagle:
+            new_eagle = models.Eagle(
+                tenant_id=new_member.tenant_id,
+                avatar=new_member.avatar, 
+                title=new_member.title,
+                first_name=new_member.first_name,
+                last_name=new_member.last_name,
+                gender=new_member.gender,
+                phone=new_member.phone,
+                whatsapp=new_member.whatsapp,
+                email=new_member.email,
+                employment_status=new_member.employment_status,
+                work_school_location=new_member.work_school_location,
+                departments=new_member.departments,
+                location="Physical Branch (Synced)" if not new_member.location else new_member.location,
+                timezone="GMT",
+                role="Online Member", # Protected Role
+                cohort="Both (Dual Member)",
+                join_date="System Sync",
+                status="Active"
+            )
+            db.add(new_eagle)
+            db.commit()
+    return new_member
+
+# 🛡️ LOCKED: View Members
+@app.get("/api/v1/members", response_model=list[schemas.MemberResponse])
+def get_all_members(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.Member).filter(models.Member.tenant_id == 1).order_by(models.Member.id.desc()).all()
+
+# 🛡️ LOCKED: Update Member
+@app.put("/api/v1/members/{member_id}", response_model=schemas.MemberResponse)
+def update_member(member_id: int, member_update: schemas.MemberCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    if not db_member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    
+    duplicate = db.query(models.Member).filter(models.Member.phone == member_update.phone, models.Member.id != member_id).first()
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Phone number is used by another member.")
+    
+    update_data = member_update.model_dump()
+    for key, value in update_data.items():
+        setattr(db_member, key, value)
+    
+    db.commit()
+    db.refresh(db_member)
+
+    # 🤖 BI-DIRECTIONAL SYNC & MIGRATION ENGINE
+    if db_member.cohort == "Both (Dual Member)" or db_member.cohort == "Eagle's Arena":
+        eagle_clone = db.query(models.Eagle).filter(models.Eagle.phone == db_member.phone).first()
+        
+        if eagle_clone:
+            for key, value in update_data.items():
+                if key in ('id', 'join_date', 'role', 'timezone'):
+                    continue
+                if key == 'location' and not value:
+                    continue 
+
+                if hasattr(eagle_clone, key):
+                    setattr(eagle_clone, key, value)
+            eagle_clone.cohort = db_member.cohort
+        else:
+            new_eagle = models.Eagle(
+                tenant_id=db_member.tenant_id,
+                avatar=db_member.avatar, 
+                title=db_member.title,
+                first_name=db_member.first_name,
+                last_name=db_member.last_name,
+                gender=db_member.gender,
+                phone=db_member.phone,
+                whatsapp=db_member.whatsapp,
+                email=db_member.email,
+                employment_status=db_member.employment_status,
+                work_school_location=db_member.work_school_location,
+                departments=db_member.departments,
+                location="Physical Branch (Synced)" if not db_member.location else db_member.location,
+                timezone="GMT",
+                role="Online Member", # Protected
+                cohort=db_member.cohort,
+                join_date="System Sync",
+                status="Active"
+            )
+            db.add(new_eagle)
+            
+        db.commit()
+        
+        if db_member.cohort == "Eagle's Arena":
+            db.delete(db_member)
+            db.commit()
+
+    return db_member
+
+# 🛡️ LOCKED: Delete Member
+@app.delete("/api/v1/members/{member_id}")
+def delete_member(member_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_member = db.query(models.Member).filter(models.Member.id == member_id).first()
+    if not db_member:
+        raise HTTPException(status_code=404, detail="Member not found")
+    db.delete(db_member)
+    db.commit()
+    return {"status": "success", "message": "Member deleted from Neon SQL."}
+
+
+# ==========================================
+# --- EAGLE'S ARENA API ROUTES ---
+# ==========================================
+
+# 🔓 UNLOCKED: Public Drop-box for new registrations via QR Link
+@app.post("/api/v1/eagles", response_model=schemas.EagleResponse)
+def create_eagle(eagle: schemas.EagleCreate, db: Session = Depends(get_db)):
+    db_eagle = db.query(models.Eagle).filter(models.Eagle.phone == eagle.phone).first()
+    if db_eagle:
+        raise HTTPException(status_code=400, detail="Eagle already registered.")
+    
+    new_eagle = models.Eagle(**eagle.model_dump())
+    db.add(new_eagle)
+    db.commit()
+    db.refresh(new_eagle)
+
+    # 🤖 BI-DIRECTIONAL SYNC
+    if new_eagle.cohort == "Both (Dual Member)":
+        existing_member = db.query(models.Member).filter(models.Member.phone == new_eagle.phone).first()
+        if not existing_member:
+            new_member = models.Member(
+                tenant_id=new_eagle.tenant_id,
+                avatar=new_eagle.avatar,  
+                title=new_eagle.title,
+                first_name=new_eagle.first_name,
+                last_name=new_eagle.last_name,
+                gender=new_eagle.gender,
+                phone=new_eagle.phone,
+                whatsapp=new_eagle.whatsapp,
+                email=new_eagle.email,
+                employment_status=new_eagle.employment_status,
+                work_school_location=new_eagle.work_school_location,
+                departments=new_eagle.departments,
+                location=new_eagle.location,
+                role="Member", # Protected Role
+                cohort="Both (Dual Member)",
+                status="Active"
+            )
+            db.add(new_member)
+            db.commit()
+    return new_eagle
+
+# 🛡️ LOCKED: View Eagles
+@app.get("/api/v1/eagles", response_model=list[schemas.EagleResponse])
+def get_all_eagles(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.Eagle).filter(models.Eagle.tenant_id == 1).order_by(models.Eagle.id.desc()).all()
+
+# 🔓 UNLOCKED: Public Check-In Drop-box
+@app.post("/api/v1/eagles/attendance", response_model=schemas.EagleLogResponse)
+def log_eagle_attendance(log: schemas.EagleLogCreate, db: Session = Depends(get_db)):
+    existing = db.query(models.EagleAttendance).filter(
+        models.EagleAttendance.member_id == log.member_id,
+        models.EagleAttendance.event == log.event,
+        models.EagleAttendance.date == log.date
+    ).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Check-In already exists.")
+
+    new_log = models.EagleAttendance(**log.model_dump())
+    db.add(new_log)
+    db.commit()
+    db.refresh(new_log)
+    return new_log
+
+# 🛡️ LOCKED: View Eagle Attendance
+@app.get("/api/v1/eagles/attendance", response_model=list[schemas.EagleLogResponse])
+def get_all_eagle_logs(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.EagleAttendance).filter(models.EagleAttendance.tenant_id == 1).order_by(models.EagleAttendance.raw_time.desc()).all()
+
+# 🛡️ LOCKED: Delete Eagle Attendance
+@app.delete("/api/v1/eagles/attendance/{log_id}")
+def delete_eagle_log(log_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_log = db.query(models.EagleAttendance).filter(models.EagleAttendance.id == log_id).first()
+    if not db_log:
+        raise HTTPException(status_code=404, detail="Log not found")
+    db.delete(db_log)
+    db.commit()
+    return {"status": "success", "message": "Log deleted from Neon SQL."}
+
+# 🛡️ LOCKED: Update Eagle
+@app.put("/api/v1/eagles/{eagle_id}", response_model=schemas.EagleResponse)
+def update_eagle(eagle_id: int, eagle_update: schemas.EagleCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_eagle = db.query(models.Eagle).filter(models.Eagle.id == eagle_id).first()
+    if not db_eagle:
+        raise HTTPException(status_code=404, detail="Eagle profile not found")
+    
+    duplicate = db.query(models.Eagle).filter(models.Eagle.phone == eagle_update.phone, models.Eagle.id != eagle_id).first()
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Phone number is already registered to another Eagle.")
+    
+    update_data = eagle_update.model_dump()
+    for key, value in update_data.items():
+        setattr(db_eagle, key, value)
+    
+    db.commit()
+    db.refresh(db_eagle)
+
+    # 🤖 BI-DIRECTIONAL SYNC & MIGRATION ENGINE
+    if db_eagle.cohort == "Both (Dual Member)" or db_eagle.cohort == "PCI-KHT Obuasi":
+        member_clone = db.query(models.Member).filter(models.Member.phone == db_eagle.phone).first()
+        
+        if member_clone:
+            for key, value in update_data.items():
+                if key in ('id', 'join_date', 'role'):
+                    continue
+                if hasattr(member_clone, key) and value is not None:
+                    setattr(member_clone, key, value)
+            member_clone.cohort = db_eagle.cohort
+        else:
+            new_member = models.Member(
+                tenant_id=db_eagle.tenant_id,
+                avatar=db_eagle.avatar, 
+                title=db_eagle.title,
+                first_name=db_eagle.first_name,
+                last_name=db_eagle.last_name,
+                gender=db_eagle.gender,
+                phone=db_eagle.phone,
+                whatsapp=db_eagle.whatsapp,
+                email=db_eagle.email,
+                employment_status=db_eagle.employment_status,
+                work_school_location=db_eagle.work_school_location,
+                departments=db_eagle.departments,
+                location=db_eagle.location,
+                role="Member", # Protected
+                cohort=db_eagle.cohort,
+                status="Active"
+            )
+            db.add(new_member)
+            
+        db.commit()
+        
+        if db_eagle.cohort == "PCI-KHT Obuasi":
+            db.delete(db_eagle)
+            db.commit()
+
+    return db_eagle
+
+# 🛡️ LOCKED: Delete Eagle
+@app.delete("/api/v1/eagles/{eagle_id}")
+def delete_eagle(eagle_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_eagle = db.query(models.Eagle).filter(models.Eagle.id == eagle_id).first()
+    if not db_eagle:
+        raise HTTPException(status_code=404, detail="Eagle not found")
+    db.delete(db_eagle)
+    db.commit()
+    return {"status": "success", "message": "Eagle deleted from Neon SQL."}
+
+
+# ==========================================
+# --- EVANGELISM PIPELINE API ROUTES ---
+# ==========================================
+
+# 🔓 UNLOCKED: Public Drop-box for new souls via WhatsApp Link
+@app.post("/api/v1/souls", response_model=schemas.SoulResponse)
+def create_soul(soul: schemas.SoulCreate, db: Session = Depends(get_db)):
+    db_soul = db.query(models.Soul).filter(models.Soul.phone == soul.phone).first()
+    if db_soul:
+        raise HTTPException(status_code=400, detail="Person is already in the pipeline.")
+    
+    new_soul = models.Soul(**soul.model_dump())
+    db.add(new_soul)
+    db.commit()
+    db.refresh(new_soul)
+    return new_soul
+
+# 🛡️ LOCKED: View Souls
+@app.get("/api/v1/souls", response_model=list[schemas.SoulResponse])
+def get_all_souls(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.Soul).filter(models.Soul.tenant_id == 1).order_by(models.Soul.id.desc()).all()
+
+# 🛡️ LOCKED: Update Soul
+@app.put("/api/v1/souls/{soul_id}", response_model=schemas.SoulResponse)
+def update_soul(soul_id: int, soul_update: schemas.SoulCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_soul = db.query(models.Soul).filter(models.Soul.id == soul_id).first()
+    if not db_soul:
+        raise HTTPException(status_code=404, detail="Record not found")
+    
+    duplicate = db.query(models.Soul).filter(models.Soul.phone == soul_update.phone, models.Soul.id != soul_id).first()
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Phone number is already used by another record in the pipeline.")
+    
+    update_data = soul_update.model_dump()
+    for key, value in update_data.items():
+        setattr(db_soul, key, value)
+    
+    db.commit()
+    db.refresh(db_soul)
+    return db_soul
+
+# 🛡️ LOCKED: Delete Soul
+@app.delete("/api/v1/souls/{soul_id}")
+def delete_soul(soul_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_soul = db.query(models.Soul).filter(models.Soul.id == soul_id).first()
+    if not db_soul:
+        raise HTTPException(status_code=404, detail="Soul not found")
+    db.delete(db_soul)
+    db.commit()
+    return {"status": "success", "message": "Soul deleted from Neon SQL."}
+
+
+# ==========================================
+# --- PHYSICAL ATTENDANCE & GUEST API ROUTES ---
+# ==========================================
+
+# 🛡️ LOCKED: Log Single Attendance (Admins Only)
+@app.post("/api/v1/attendance", response_model=schemas.AttendanceResponse)
+def log_attendance(log: schemas.AttendanceCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    new_log = models.AttendanceLog(**log.model_dump())
+    db.add(new_log)
+    db.commit()
+    db.refresh(new_log)
+    return new_log
+
+# 🛡️ LOCKED: View Attendance
+@app.get("/api/v1/attendance", response_model=list[schemas.AttendanceResponse])
+def get_attendance(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.AttendanceLog).filter(models.AttendanceLog.tenant_id == 1).order_by(models.AttendanceLog.id.desc()).all()
+
+# 🛡️ LOCKED: Delete Attendance
+@app.delete("/api/v1/attendance/{log_id}")
+def delete_attendance(log_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_log = db.query(models.AttendanceLog).filter(models.AttendanceLog.id == log_id).first()
+    if not db_log:
+        raise HTTPException(status_code=404, detail="Log not found")
+    db.delete(db_log)
+    db.commit()
+    return {"status": "success", "message": "Log deleted from Neon SQL."}
+
+# 🛡️ LOCKED: Batch Log Attendance (Auto-Absence Runner)
+@app.post("/api/v1/attendance/batch")
+def log_attendance_batch(logs: list[schemas.AttendanceCreate], db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    new_logs = [models.AttendanceLog(**log.model_dump()) for log in logs]
+    db.add_all(new_logs)
+    db.commit()
+    return {"status": "success", "count": len(new_logs)}
+
+# 🛡️ LOCKED: Log Guest (Admins Only)
+@app.post("/api/v1/guests", response_model=schemas.GuestResponse)
+def log_guest(guest: schemas.GuestCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    new_guest = models.GuestLog(**guest.model_dump())
+    db.add(new_guest)
+    db.commit()
+    db.refresh(new_guest)
+    return new_guest
+
+# 🛡️ LOCKED: View Guests
+@app.get("/api/v1/guests", response_model=list[schemas.GuestResponse])
+def get_guests(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.GuestLog).filter(models.GuestLog.tenant_id == 1).order_by(models.GuestLog.id.desc()).all()
+
+# 🛡️ LOCKED: Delete Guest
+@app.delete("/api/v1/guests/{guest_id}")
+def delete_guest(guest_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_guest = db.query(models.GuestLog).filter(models.GuestLog.id == guest_id).first()
+    if not db_guest:
+        raise HTTPException(status_code=404, detail="Guest log not found")
+    db.delete(db_guest)
+    db.commit()
+    return {"status": "success", "message": "Guest log deleted from Neon SQL."}
+
+# 🛡️ LOCKED: Close Session
+@app.post("/api/v1/sessions/closed", response_model=schemas.SessionResponse)
+def close_session(session: schemas.SessionCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    existing = db.query(models.ClosedSession).filter(models.ClosedSession.session_key == session.session_key).first()
+    if existing:
+        return existing
+    new_session = models.ClosedSession(**session.model_dump())
+    db.add(new_session)
+    db.commit()
+    db.refresh(new_session)
+    return new_session
+
+# 🛡️ LOCKED: View Closed Sessions
+@app.get("/api/v1/sessions/closed", response_model=list[schemas.SessionResponse])
+def get_closed_sessions(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.ClosedSession).filter(models.ClosedSession.tenant_id == 1).all()
+
+
+# ==========================================
+# --- FINANCIAL LEDGER API ROUTES ---
+# ==========================================
+
+# 🛡️ LOCKED: Log Transaction (Admins Only)
+@app.post("/api/v1/finances", response_model=schemas.TransactionResponse)
+def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    existing = db.query(models.Transaction).filter(models.Transaction.id == txn.id).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Transaction ID already exists.")
+        
+    new_txn = models.Transaction(**txn.model_dump())
+    db.add(new_txn)
+    db.commit()
+    db.refresh(new_txn)
+    return new_txn
+
+# 🛡️ LOCKED: View Finances
+@app.get("/api/v1/finances", response_model=list[schemas.TransactionResponse])
+def get_all_transactions(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.Transaction).filter(models.Transaction.tenant_id == 1).order_by(models.Transaction.date.desc()).all()
+
+# 🛡️ LOCKED: Verify Transaction
+@app.put("/api/v1/finances/{txn_id}/verify", response_model=schemas.TransactionResponse)
+def verify_transaction(txn_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    txn = db.query(models.Transaction).filter(models.Transaction.id == txn_id).first()
+    if not txn:
+        raise HTTPException(status_code=404, detail="Transaction not found.")
+    
+    txn.status = "Verified"
+    db.commit()
+    db.refresh(txn)
+    return txn
+
+# 🛡️ LOCKED: Delete Transaction
+@app.delete("/api/v1/finances/{txn_id}")
+def delete_transaction(txn_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_txn = db.query(models.Transaction).filter(models.Transaction.id == txn_id).first()
+    if not db_txn:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    db.delete(db_txn)
+    db.commit()
+    return {"status": "success", "message": "Transaction deleted from Neon SQL."}
+
+
+# ==========================================
+# --- PRAYER FURNACE API ROUTES ---
+# ==========================================
+
+# 🔓 UNLOCKED: Public Drop-box for prayer submissions via QR Link
+@app.post("/api/v1/prayer", response_model=schemas.PrayerResponse)
+def log_prayer(prayer: schemas.PrayerCreate, db: Session = Depends(get_db)):
+    new_prayer = models.PrayerLog(**prayer.model_dump())
+    db.add(new_prayer)
+    db.commit()
+    db.refresh(new_prayer)
+    return new_prayer
+
+# 🛡️ LOCKED: View Prayer Logs
+@app.get("/api/v1/prayer", response_model=list[schemas.PrayerResponse])
+def get_all_prayer_logs(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    return db.query(models.PrayerLog).filter(models.PrayerLog.tenant_id == 1).order_by(models.PrayerLog.id.desc()).all()
+
+# 🛡️ LOCKED: Delete Prayer Log
+@app.delete("/api/v1/prayer/{prayer_id}")
+def delete_prayer_log(prayer_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_prayer = db.query(models.PrayerLog).filter(models.PrayerLog.id == prayer_id).first()
+    if not db_prayer:
+        raise HTTPException(status_code=404, detail="Prayer log not found")
+    db.delete(db_prayer)
+    db.commit()
+    return {"status": "success", "message": "Prayer log deleted from Neon SQL."}
+
+
+# ==========================================
+# --- SYSTEM ACCOUNTS & PERMISSIONS API ROUTES ---
+# ==========================================
+
+# 🛡️ LOCKED: Create Account
+@app.post("/api/v1/accounts", response_model=schemas.AccountResponse)
+def create_account(account: schemas.AccountCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    existing = db.query(models.SystemAccount).filter(models.SystemAccount.phone == account.phone).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Account with this phone already exists.")
+    
+    # 🔐 BCRYPT: scramble the password before it ever touches the database
+    account_data = account.model_dump()
+    if account_data.get("password"):
+        account_data["password"] = hash_password(account_data["password"])
+
+    new_acc = models.SystemAccount(**account_data)
+    db.add(new_acc)
+    db.commit()
+    db.refresh(new_acc)
+    return mask_account(new_acc)
+
+# 🛡️ LOCKED: View Accounts
+@app.get("/api/v1/accounts", response_model=list[schemas.AccountResponse])
+def get_accounts(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    accounts = db.query(models.SystemAccount).filter(models.SystemAccount.tenant_id == 1).all()
+    # 👻 GHOST ACCOUNTS: the frontend never receives a real password or hash
+    return [mask_account(acc) for acc in accounts]
+
+# 🛡️ LOCKED: Toggle Account Status
+@app.put("/api/v1/accounts/{acc_id}/status")
+def toggle_account_status(acc_id: int, status: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    acc = db.query(models.SystemAccount).filter(models.SystemAccount.id == acc_id).first()
+    if acc:
+        acc.status = status
+        db.commit()
+    return {"status": "success"}
+
+# 🛡️ LOCKED: Update Account
+@app.put("/api/v1/accounts/{acc_id}", response_model=schemas.AccountResponse)
+def update_account(acc_id: int, account_update: schemas.AccountCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    db_acc = db.query(models.SystemAccount).filter(models.SystemAccount.id == acc_id).first()
+    if not db_acc:
+        raise HTTPException(status_code=404, detail="Account not found.")
+        
+    duplicate = db.query(models.SystemAccount).filter(models.SystemAccount.phone == account_update.phone, models.SystemAccount.id != acc_id).first()
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Phone number is already used by another account.")
+        
+    update_data = account_update.model_dump()
+    
+    if update_data.get("password") and update_data["password"] != "ENCRYPTED":
+        update_data["password"] = hash_password(update_data["password"])
+    else:
+        update_data.pop("password", None)
+        
+    for key, value in update_data.items():
+        setattr(db_acc, key, value)
+        
+    db.commit()
+    db.refresh(db_acc)
+    return mask_account(db_acc)
+
+# 🛡️ LOCKED: Delete Account
+@app.delete("/api/v1/accounts/{acc_id}")
+def delete_account(acc_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    if acc_id == 1:
+        raise HTTPException(status_code=403, detail="Security Protocol: Cannot delete the primary Super Admin account.")
+        
+    db_acc = db.query(models.SystemAccount).filter(models.SystemAccount.id == acc_id).first()
+    if not db_acc:
+        raise HTTPException(status_code=404, detail="Account not found.")
+        
+    db.delete(db_acc)
+    db.commit()
+    return {"status": "success", "message": "Account permanently erased from the database."}
+
+# 🛡️ LOCKED: Save Permissions
+@app.post("/api/v1/permissions")
+def save_permissions(perms: schemas.PermissionCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    existing = db.query(models.SystemPermission).filter(models.SystemPermission.tenant_id == 1).first()
+    if existing:
+        existing.permissions_json = perms.permissions_json
+    else:
+        new_perms = models.SystemPermission(permissions_json=perms.permissions_json, tenant_id=1)
+        db.add(new_perms)
+    db.commit()
+    return {"status": "success"}
+
+# 🛡️ LOCKED: View Permissions
+@app.get("/api/v1/permissions")
+def get_permissions(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    perms = db.query(models.SystemPermission).filter(models.SystemPermission.tenant_id == 1).first()
+    if perms:
+        return {"permissions_json": perms.permissions_json}
+    return {"permissions_json": None}
+
+
+# ==========================================
+# --- AUTHENTICATION & LOGIN ROUTES ---
+# ==========================================
+
+ACTIVE_TEMP_PASSWORDS = {}
+
+class LoginRequest(BaseModel):
+    phone: str
+    password: str
+
+# 🔓 UNLOCKED: Public Login Drop-Box
+@app.post("/api/v1/auth/login")
+def login_user(creds: LoginRequest, db: Session = Depends(get_db)):
+    account = db.query(models.SystemAccount).filter(
+        models.SystemAccount.phone == creds.phone, 
+        models.SystemAccount.tenant_id == 1
+    ).first()
+    
+    if not account:
+        raise HTTPException(status_code=401, detail="Invalid Phone Number or Password.")
+
+    master_phone = os.getenv("MASTER_ADMIN_PHONE")
+    master_env_pass = os.getenv("MASTER_ADMIN_PASSWORD")
+    temp_pass = ACTIVE_TEMP_PASSWORDS.get(account.phone)
+
+    stored_password = account.password
+    stored_is_hashed = is_hashed_password(stored_password)
+    if stored_is_hashed:
+        is_primary_valid = verify_password(creds.password, stored_password)
+    else:
+        is_primary_valid = (creds.password == stored_password)
+    is_temp_valid = (temp_pass is not None and creds.password == temp_pass)
+    is_env_master_valid = (account.phone == master_phone and master_env_pass and creds.password == master_env_pass)
+
+    if not (is_primary_valid or is_temp_valid or is_env_master_valid):
+        raise HTTPException(status_code=401, detail="Invalid Phone Number or Password.")
+
+    if is_primary_valid and not stored_is_hashed:
+        try:
+            account.password = hash_password(creds.password)
+            db.commit()
+            print(f"🔐 Password for {account.phone} upgraded to Bcrypt.")
+        except Exception as e:
+            db.rollback()
+            print(f"⚠️ Bcrypt auto-migration failed for {account.phone}: {e}")
+        
+    if account.status == "Disabled":
+        raise HTTPException(status_code=403, detail="Your account has been disabled. Contact the IT Administrator.")
+        
+    # 🛡️ THE FIX: Inject the JWT Engine into the payload return
+    token = create_access_token(data={"sub": account.phone, "role": account.role, "id": account.id})
+    
+    return {
+        "id": account.id,
+        "name": account.name,
+        "role": account.role,
+        "phone": account.phone,
+        "access_token": token,
+        "token_type": "bearer"
+    }
+
+# 🔓 UNLOCKED: Public Master Recovery
+@app.post("/api/v1/auth/recovery")
+def trigger_master_recovery(db: Session = Depends(get_db)):
+    master_phone = os.getenv("MASTER_ADMIN_PHONE")
+    master = db.query(models.SystemAccount).filter(models.SystemAccount.phone == master_phone).first()
+    
+    if not master:
+        raise HTTPException(status_code=404, detail="Master account not found.")
+
+    chars = string.ascii_letters + string.digits + "!@#$%^&*"
+    new_pass = "".join(random.choice(chars) for _ in range(12))
+    
+    ACTIVE_TEMP_PASSWORDS[master.phone] = new_pass
+
+    sender = os.getenv("SMTP_SENDER_EMAIL", "").strip()
+    app_password = os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "").strip()
+    receiver = (master.email or os.getenv("MASTER_ADMIN_EMAIL", "")).strip()
+    
+    msg = MIMEText(
+        f"SECURITY ALERT: A master password recovery was triggered from the login portal.\n\n"
+        f"Your temporary Master Password is: {new_pass}\n\n"
+        f"Note: Your previous password has NOT been deleted and still works alongside this temporary password. "
+        f"Once logged in, you can update your permanent password in Roles & Settings."
+    )
+    msg['Subject'] = 'KHT System: Temporary Master Recovery Password'
+    msg['From'] = sender
+    msg['To'] = receiver
+
+    email_sent = False
+    error_detail = ""
+
+    print(f"\n--- ATTEMPTING EMAIL DISPATCH ---")
+    print(f"Sender: {sender} | Receiver: {receiver}")
+
+    try:
+        context = ssl.create_default_context()
+        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, context=context, timeout=15)
+        server.login(sender, app_password)
+        server.send_message(msg)
+        server.quit()
+        email_sent = True
+        print("✅ Email sent successfully via Port 465 (SSL)")
+    except Exception as e1:
+        error_detail += f"Port 465 error ({type(e1).__name__}): {e1}; "
+        print(f"❌ Port 465 failed: {e1}")
+        
+        try:
+            context = ssl.create_default_context()
+            server = smtplib.SMTP('smtp.gmail.com', 587, timeout=15)
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+            server.login(sender, app_password)
+            server.send_message(msg)
+            server.quit()
+            email_sent = True
+            print("✅ Email sent successfully via Port 587 (STARTTLS)")
+        except Exception as e2:
+            error_detail += f"Port 587 error ({type(e2).__name__}): {e2}"
+            print(f"❌ Port 587 failed: {e2}")
+
+    print(f"--- CRITICAL SECURITY EVENT ---")
+    print(f"Master Recovery Triggered.")
+    print(f"Temporary Password for {receiver}: {new_pass}")
+    if email_sent:
+        print(f"✅ Recovery email dispatched successfully to your inbox!")
+    else:
+        print(f"⚠️ Email dispatch failed. Errors: {error_detail}")
+        print(f"👉 Use the temporary password printed above to log in!")
+    print(f"-------------------------------\n")
+
+    return {"status": "Recovery sequence initiated.", "email_dispatched": email_sent}
