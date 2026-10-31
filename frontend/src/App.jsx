@@ -1,4 +1,4 @@
-// Force Vercel Update 3
+// Force Vercel Update 4
 import { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
@@ -19,9 +19,9 @@ import DemoBanner from './components/DemoBanner';
 // --- ACTIVE PUBLIC PAGES ---
 import PublicRegistration from './pages/PublicRegistration';
 import PublicProfile from './pages/PublicProfile';
+import PublicPrayerRequest from './pages/PublicPrayerRequest';
 
 // --- THE SECURITY BOUNCER ---
-// 🛡️ Reads the data (role, expiry date) out of the login token. Returns null for a missing or broken token.
 const getTokenPayload = (token) => {
   if (!token) return null;
   try {
@@ -32,25 +32,18 @@ const getTokenPayload = (token) => {
   }
 };
 
-// 🎭 DEMO DEPLOYMENT ONLY: when VITE_DEMO_MODE=true the in-browser mock server hands out a fake
-// "demo-token-..." instead of a real signed token. On the live site this flag is not set, so the
-// fake token is never accepted there.
 const isDemoToken = (token) =>
   import.meta.env.VITE_DEMO_MODE === 'true' && typeof token === 'string' && token.startsWith('demo-token-');
 
-// A missing, broken or expired token = NOT logged in.
 const isTokenValid = (token) => {
   if (isDemoToken(token)) return true;
   const payload = getTokenPayload(token);
   return !!payload && (!payload.exp || payload.exp * 1000 > Date.now());
 };
 
-// 🛡️ Same rule as the sidebar: Super Admin (IT) opens everything; every other role needs
-// the matching permission switched on in Roles & Settings.
 const hasRoutePermission = (token, permKey) => {
   let role = null;
   if (isDemoToken(token)) {
-    // the demo token carries no role, so use the role the demo login saved in the session
     try { role = JSON.parse(localStorage.getItem('kht_active_session')).role; } catch (error) { role = null; }
   } else {
     const payload = getTokenPayload(token);
@@ -69,16 +62,12 @@ const ProtectedRoute = ({ children, permKey }) => {
   const token = localStorage.getItem('kht_token');
   const session = localStorage.getItem('kht_active_session');
 
-  // 🛡️ A login only counts when BOTH the session and an unexpired token exist.
-  // (Before, any leftover token - even an expired or half-cleared one - was enough to walk in.)
   if (!session || !isTokenValid(token)) {
     localStorage.removeItem('kht_token');
     localStorage.removeItem('kht_active_session');
     return <Navigate to="/login" replace />;
   }
 
-  // 🛡️ THE FIX: logged in is not enough - this role must also have access to THIS page.
-  // Typing a URL like /settings no longer bypasses the permissions the sidebar already enforces.
   if (permKey && !hasRoutePermission(token, permKey)) {
     return <Navigate to="/dashboard" replace />;
   }
@@ -154,19 +143,18 @@ function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
         
-        {/* Smart Public Registration (handles directory, eagles-arena, and soul-winning automatically) */}
         <Route path="/join/directory" element={<PublicRegistration />} />
         <Route path="/join/eagles-arena" element={<PublicRegistration />} />
         <Route path="/join/soul-winning" element={<PublicRegistration />} />
         
-        {/* Magic Profile Link (View & Edit with Pending Approval queue) */}
         <Route path="/profile/:id" element={<PublicProfile />} />
         
-        {/* Kiosks & Check-ins */}
         <Route path="/check-in" element={<CheckInUI />} /> 
         <Route path="/attendance/eagles-arena" element={<CheckInUI />} />
         <Route path="/prayer-furnace" element={<PrayerTracker />} />
-        <Route path="/prayer-request" element={<PrayerTracker />} />
+        
+        {/* 🛡️ THE FIX: Specific standalone public route for Eagle's Arena Requests */}
+        <Route path="/prayer-request" element={<PublicPrayerRequest />} />
         <Route path="/give" element={<FinancialLedger />} />
         
         {/* --- PROTECTED ROUTES --- */}

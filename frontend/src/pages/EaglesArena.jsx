@@ -22,6 +22,7 @@ function EaglesArena() {
   const [selectedCohortOption, setSelectedCohortOption] = useState("Eagle's Arena");
 
   const [filterTimezone, setFilterTimezone] = useState('All');
+  const [filterStatus, setFilterStatus] = useState('All');
   const [filterDate, setFilterDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSearchMember, setSelectedSearchMember] = useState(null);
@@ -54,6 +55,7 @@ function EaglesArena() {
 
   const [eagles, setEagles] = useState([]);
   const [eaLogs, setEaLogs] = useState([]);
+  const [prayerLogs, setPrayerLogs] = useState([]); // 🛡️ NEW STATE TO HOLD REQUESTS
   const [isLoading, setIsLoading] = useState(true);
   const [isReconciling, setIsReconciling] = useState(false);
 
@@ -63,30 +65,57 @@ function EaglesArena() {
   
   const [searchableNetwork, setSearchableNetwork] = useState([]);
 
-  // --- 🛡️ THE FIX: JWT SECURED FETCH DATA ---
+  // --- 🛡️ THE FIX: FETCH PRAYER REQUESTS ALONGSIDE EAGLES ---
   const fetchData = async () => {
     const token = localStorage.getItem('kht_token');
     const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
 
     try {
-      const eaglesRes = await fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers });
+      const [eaglesRes, logsRes, prayersRes] = await Promise.all([
+        fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', { headers }),
+        fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }) // 🛡️ Fetching the requests!
+      ]);
+      
       let eaglesData = [];
+      let mappedPrayers = [];
+
+      if (prayersRes.ok) {
+         const pData = await prayersRes.json();
+         // Filter out actual Prayer Furnace sessions, keeping only the "Eagle Request" submissions
+         mappedPrayers = pData.filter(p => p.intensity === "Eagle Request");
+         setPrayerLogs(mappedPrayers);
+      }
+
       if (eaglesRes.ok) {
          const data = await eaglesRes.json();
-         eaglesData = data.map(e => ({
-           ...e,
-           departments: e.departments ? e.departments.split(',') : [],
-           title: e.title || "",
-           firstName: e.first_name,
-           lastName: e.last_name,
-           employmentStatus: e.employment_status || "",
-           workSchoolLocation: e.work_school_location || "",
-           joinDate: e.join_date
-         }));
+         eaglesData = data.map(e => {
+           const eagleId = `EA-${String(e.id).substring(0,4)}`;
+           // Match prayer requests to this specific eagle!
+           const myPrayers = mappedPrayers.filter(p => p.member_id === eagleId).map(p => ({
+              id: p.id,
+              date: p.date,
+              request: p.focus,
+              status: p.duration === 1 ? "Answered" : "Pending"
+           }));
+
+           return {
+             ...e,
+             displayId: eagleId,
+             departments: e.departments ? e.departments.split(',') : [],
+             title: e.title || "",
+             firstName: e.first_name,
+             lastName: e.last_name,
+             employmentStatus: e.employment_status || "",
+             workSchoolLocation: e.work_school_location || "",
+             joinDate: e.join_date,
+             status: e.status || "Active",
+             prayerRequests: myPrayers // 🛡️ Attached directly to the profile!
+           };
+         });
          setEagles(eaglesData);
       }
 
-      const logsRes = await fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', { headers });
       if (logsRes.ok) {
          const data = await logsRes.json();
          const logsData = data.map(l => ({
@@ -99,8 +128,7 @@ function EaglesArena() {
 
       const physicalDb = JSON.parse(localStorage.getItem('kht_members_db_v2')) || [];
       const dualMembers = physicalDb.filter(m => m.cohort === "Both (Dual Member)" || m.cohort === "Eagle's Arena").map(m => ({ ...m, displayId: `KHT-${String(m.id).substring(0,4)}` }));
-      const formattedEagles = eaglesData.map(e => ({ ...e, displayId: `EA-${String(e.id).substring(0,4)}` }));
-      setSearchableNetwork([...formattedEagles, ...dualMembers]);
+      setSearchableNetwork([...eaglesData, ...dualMembers]);
 
     } catch (error) {
       console.error("Database connection failed", error);
@@ -130,6 +158,58 @@ function EaglesArena() {
   const getFellowship = (gender, depts = []) => {
     if (depts.includes('Youths')) return 'Youths';
     return gender === 'Male' ? 'Men Fellowship' : 'Women Fellowship';
+  };
+
+  // --- EAGLES ARENA PENDING LOGIC ---
+  const activeEagles = eagles.filter(e => e.status !== 'Pending');
+  const pendingEagles = eagles.filter(e => e.status === 'Pending');
+
+  const filteredEagles = filterStatus === 'Pending'
+    ? pendingEagles.filter(e => filterTimezone === 'All' || e.timezone === filterTimezone)
+    : activeEagles.filter(e => filterTimezone === 'All' || e.timezone === filterTimezone);
+
+  const handleApprove = async (eagleToApprove) => {
+    if (!window.confirm(`Approve ${eagleToApprove.firstName} ${eagleToApprove.lastName} and add them to the Eagle's Arena directory?`)) return;
+
+    const token = localStorage.getItem('kht_token');
+    const payload = {
+      avatar: eagleToApprove.avatar, 
+      title: eagleToApprove.title,
+      first_name: eagleToApprove.firstName,
+      last_name: eagleToApprove.lastName,
+      gender: eagleToApprove.gender,
+      phone: eagleToApprove.phone,
+      whatsapp: eagleToApprove.whatsapp,
+      email: eagleToApprove.email,
+      employment_status: eagleToApprove.employmentStatus,
+      work_school_location: eagleToApprove.workSchoolLocation,
+      departments: eagleToApprove.departments.join(','),
+      location: eagleToApprove.location,
+      timezone: eagleToApprove.timezone,
+      role: eagleToApprove.role,
+      cohort: eagleToApprove.cohort,
+      join_date: eagleToApprove.joinDate,
+      status: "Active" 
+    };
+
+    try {
+      const response = await fetch(`https://kht-backend.onrender.com/api/v1/eagles/${eagleToApprove.id}`, {
+        method: 'PUT',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': token ? `Bearer ${token}` : ''
+        },
+        body: JSON.stringify(payload)
+      });
+      if (response.ok) {
+        fetchData(); 
+        if (pendingEagles.length === 1 && filterStatus === 'Pending') setFilterStatus('All');
+      } else {
+        alert("Failed to approve eagle.");
+      }
+    } catch (error) {
+      alert("Server Offline.");
+    }
   };
 
   useEffect(() => {
@@ -256,7 +336,6 @@ function EaglesArena() {
     return { event, totalPresent: data.totalPresent, sessionCount, avgAttendance, colorClass };
   });
 
-  // --- 🛡️ THE FIX: JWT SECURED END SESSION ---
   const handleEndSession = async (serviceDate, serviceEvent) => {
     if (!window.confirm(`Are you sure you want to officially end the ${serviceEvent} session? \n\nThis will automatically mark anyone who hasn't checked in as 'Absent' and move the roster to History.`)) return;
     
@@ -303,7 +382,6 @@ function EaglesArena() {
     }
   };
 
-  // --- 🛡️ THE FIX: JWT SECURED MANUAL CHECK-IN ---
   const handleManualLog = async (e) => {
     e.preventDefault();
     const form = new FormData(e.target);
@@ -412,7 +490,6 @@ function EaglesArena() {
     }
   };
 
-  // --- 🛡️ THE FIX: JWT SECURED DELETIONS ---
   const handleDeleteLog = async (idToDelete) => {
     if (!userPermissions.canDelete) return alert("Access Denied.");
     
@@ -444,10 +521,14 @@ function EaglesArena() {
     }
   };
 
-  const handleDeleteProfile = async (idToDelete) => {
-    if (!userPermissions.canDelete) return alert("Access Denied.");
+  const handleDeleteProfile = async (idToDelete, isReject = false) => {
+    if (!userPermissions.canDelete && !isReject) return alert("Access Denied.");
     
-    if (window.confirm("CRITICAL WARNING: Are you sure you want to permanently delete this member? This will erase their profile from the PostgreSQL database completely.")) {
+    const msg = isReject 
+      ? "Reject and delete this pending registration?" 
+      : "CRITICAL WARNING: Are you sure you want to permanently delete this member?";
+    
+    if (window.confirm(msg)) {
       const token = localStorage.getItem('kht_token');
       try {
         const response = await fetch(`https://kht-backend.onrender.com/api/v1/eagles/${idToDelete}`, { 
@@ -456,6 +537,9 @@ function EaglesArena() {
         });
         if (response.ok) {
           setEagles(eagles.filter(eagle => eagle.id !== idToDelete));
+          if (isReject && pendingEagles.length === 1 && filterStatus === 'Pending') {
+            setFilterStatus('All');
+          }
         } else {
           const err = await response.json();
           alert(`Failed to delete: ${err.detail}`);
@@ -487,7 +571,6 @@ function EaglesArena() {
     fetchData();
   };
 
-  // --- 🛡️ THE FIX: JWT SECURED EDIT/CREATE PROFILE ---
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     const form = new FormData(e.target);
@@ -504,7 +587,7 @@ function EaglesArena() {
     const searchWhatsapp = cleanPhone(inputWhatsapp);
     const searchEmail = inputEmail ? String(inputEmail).toLowerCase().trim() : '';
 
-    const isDuplicate = eagles.some(m => {
+    const isDuplicate = activeEagles.some(m => {
        if (selectedMember && m.id === selectedMember.id) return false; 
        const dbPhone = cleanPhone(m.phone);
        const dbWhatsapp = cleanPhone(m.whatsapp);
@@ -585,7 +668,6 @@ function EaglesArena() {
   const handleCopy = (text, id) => { navigator.clipboard.writeText(text); setLinkCopied(id); setTimeout(() => setLinkCopied(''), 2000); };
   const handleWhatsAppShare = (message) => window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank');
   
-  // CLOUDINARY UPLOAD DOES NOT SEND TOKENS (EXTERNAL API)
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -610,6 +692,31 @@ function EaglesArena() {
       alert("Network Error during image upload.");
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  // 🛡️ THE FIX: Allows Admins to delete the prayer request permanently from the database!
+  const handleDeletePrayerRequest = async (requestId) => {
+    if (!userPermissions.canDelete) return alert("Access Denied.");
+    if (!window.confirm("Delete this prayer request permanently?")) return;
+
+    const token = localStorage.getItem('kht_token');
+    try {
+      const res = await fetch(`https://kht-backend.onrender.com/api/v1/prayer/${requestId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        fetchData(); // Refresh to remove it from the list
+        setShowPrayerHistory(prev => ({
+           ...prev,
+           prayerRequests: prev.prayerRequests.filter(req => req.id !== requestId)
+        }));
+      } else {
+        alert("Failed to delete request.");
+      }
+    } catch (error) {
+      alert("Server Offline.");
     }
   };
 
@@ -656,7 +763,7 @@ function EaglesArena() {
     permissions: userPermissions,
     liveSession: { kioskOnline, today: todayDateStr, sessionName: liveSessionName },
     stats: { networkSize: eagles.length, totalLogs: eaLogs.length, liveSessions: liveRosters.length, archivedSessions: pastRosters.length },
-    eagles: eagles.filter(e => filterTimezone === 'All' || e.timezone === filterTimezone).map(e => ({ ...e, avatar: e.avatar ? "[photo]" : null, prayerRequests: undefined, prayerRequestCount: e.prayerRequests?.length || 0 })),
+    eagles: filteredEagles.map(e => ({ ...e, avatar: e.avatar ? "[photo]" : null, prayerRequests: undefined, prayerRequestCount: e.prayerRequests?.length || 0 })),
     liveRosters: liveRosters.map(r => ({ date: r.date, event: r.event, totalPresent: r.totalPresent, totalAbsent: r.totalAbsent, attendees: r.attendees.map(a => ({ name: a.name, memberId: a.memberId, time: a.time, status: a.status, id: a.id })) })),
     pastRosters: pastRosters.map(r => ({ date: r.date, event: r.event, totalPresent: r.totalPresent, totalAbsent: r.totalAbsent })),
     serviceStats: serviceStats.map(({ event, totalPresent, sessionCount, avgAttendance }) => ({ event, totalPresent, sessionCount, avgAttendance })),
@@ -716,7 +823,23 @@ function EaglesArena() {
         {activeTab === 'directory' && (
           <div className="animate-fade-in">
             <div className="flex flex-wrap gap-2 md:flex-nowrap md:gap-0 justify-between items-center mb-3">
-              <div className="flex flex-wrap gap-2 md:flex-nowrap md:gap-0 md:space-x-2">
+              <div className="flex flex-wrap gap-2 md:flex-nowrap md:gap-0 md:space-x-2 items-center">
+                
+                {/* ⚠️ THE PENDING BUTTON ADDED HERE */}
+                {pendingEagles.length > 0 && filterStatus !== 'Pending' && (
+                  <button 
+                    onClick={() => setFilterStatus('Pending')} 
+                    className="px-3 py-1 bg-orange-100 text-orange-700 border border-orange-400 rounded text-[10px] font-bold uppercase tracking-wider animate-pulse flex items-center shadow-md hover:bg-orange-200 transition"
+                  >
+                    <span className="mr-1.5 text-xs">⚠️</span> {pendingEagles.length} Pending
+                  </button>
+                )}
+
+                <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-2 py-1 bg-white border border-slate-300 text-slate-700 rounded outline-none focus:border-blue-500 text-[10px] shadow-sm cursor-pointer font-bold uppercase">
+                  <option value="All">All Active Eagles</option>
+                  <option value="Pending" className="text-orange-600 font-bold">Pending Approvals ({pendingEagles.length}) ⚠️</option>
+                </select>
+
                 <select value={filterTimezone} onChange={(e) => setFilterTimezone(e.target.value)} className="px-2 py-1 bg-white border border-slate-300 text-slate-700 rounded outline-none focus:border-blue-500 text-[10px] shadow-sm cursor-pointer">
                   <option value="All">All Timezones</option><option value="GMT">GMT (UK/Ghana)</option><option value="EST">EST (US East)</option><option value="PST">PST (US West)</option><option value="WAT">WAT (West Africa)</option><option value="CAT">CAT (Central Africa)</option>
                 </select>
@@ -724,7 +847,7 @@ function EaglesArena() {
                   Add Profile
                 </button>
               </div>
-              <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Network Size: <strong className="text-blue-700 text-xs ml-1">{eagles.length}</strong></div>
+              <div className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Showing: <strong className="text-blue-700 text-xs ml-1">{filteredEagles.length}</strong></div>
             </div>
 
             <div className="bg-white rounded shadow-sm border border-slate-200 overflow-x-auto md:overflow-hidden">
@@ -741,14 +864,17 @@ function EaglesArena() {
                 <tbody className="text-[11px] divide-y divide-slate-100">
                   {isLoading ? (
                     <tr><td colSpan="5" className="p-12 text-center text-slate-500 text-xs font-bold uppercase tracking-widest"><span className="animate-pulse">Loading Live Cloud Data...</span></td></tr>
-                  ) : eagles.filter(e => filterTimezone === 'All' || e.timezone === filterTimezone).map((eagle) => (
-                    <tr key={eagle.id} className="hover:bg-slate-50 transition-colors group">
+                  ) : filteredEagles.map((eagle) => (
+                    <tr key={eagle.id} className={`transition-colors group ${eagle.status === 'Pending' ? 'bg-orange-50/50 hover:bg-orange-50' : 'hover:bg-slate-50'}`}>
                       <td className="p-2.5 flex items-center border-r border-slate-100">
                         <div onClick={(e) => { e.stopPropagation(); if (eagle.avatar) setLargePreviewSrc(eagle.avatar); }} className={`h-7 w-7 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold mr-2 text-[10px] overflow-hidden ${eagle.avatar ? 'cursor-zoom-in hover:opacity-80 transition shadow-sm' : ''}`}>
                           {eagle.avatar ? <img src={eagle.avatar} alt="avatar" className="h-full w-full object-cover pointer-events-none" /> : eagle?.firstName?.charAt(0) || "👤"}
                         </div>
                         <div>
-                          <div className="font-bold text-slate-800">{eagle.title ? `${eagle.title} ` : ''}{eagle.firstName} {eagle.lastName}</div>
+                          <div className="font-bold text-slate-800">
+                             {eagle.title ? `${eagle.title} ` : ''}{eagle.firstName} {eagle.lastName}
+                             {eagle.status === 'Pending' && <span className="ml-2 px-1 py-0.5 bg-orange-100 text-orange-700 rounded text-[7px] uppercase tracking-widest border border-orange-200">Awaiting Approval</span>}
+                          </div>
                           <div className="text-[9px] text-slate-400 font-mono mt-0.5">EA-{String(eagle.id).substring(0,4)} • {eagle.gender}</div>
                         </div>
                       </td>
@@ -785,14 +911,23 @@ function EaglesArena() {
                       </td>
                       <td className="p-2.5 text-right">
                         <div className="flex items-center justify-end space-x-2">
-                          <button onClick={() => { setSelectedMember(eagle); setPreviewImage(eagle.avatar || null); setSelectedCohortOption(eagle.cohort || "Eagle's Arena"); setShowProfileModal(true); }} className="text-blue-600 hover:text-blue-800 font-bold text-[9px] uppercase tracking-wider transition-colors">Profile</button>
-                          {userPermissions.canDelete && <button onClick={() => handleDeleteProfile(eagle.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors opacity-0 group-hover:opacity-100">Delete</button>}
+                          {eagle.status === 'Pending' ? (
+                            <>
+                              <button onClick={() => handleApprove(eagle)} className="text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-1 rounded border border-emerald-300 font-bold text-[9px] uppercase tracking-wider transition-colors shadow-sm">Approve</button>
+                              <button onClick={() => handleDeleteProfile(eagle.id, true)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors px-2 py-1">Reject</button>
+                            </>
+                          ) : (
+                            <>
+                              <button onClick={() => { setSelectedMember(eagle); setPreviewImage(eagle.avatar || null); setSelectedCohortOption(eagle.cohort || "Eagle's Arena"); setShowProfileModal(true); }} className="text-blue-600 hover:text-blue-800 font-bold text-[9px] uppercase tracking-wider transition-colors">Profile</button>
+                              {userPermissions.canDelete && <button onClick={() => handleDeleteProfile(eagle.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors opacity-0 group-hover:opacity-100">Delete</button>}
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
                   ))}
-                  {!isLoading && eagles.length === 0 && (
-                    <tr><td colSpan="5" className="p-6 text-center text-slate-500 text-xs">No records found in database.</td></tr>
+                  {!isLoading && filteredEagles.length === 0 && (
+                    <tr><td colSpan="5" className="p-6 text-center text-slate-500 text-xs">No records found for this category.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1198,11 +1333,6 @@ function EaglesArena() {
                 <p className="text-blue-200 text-[9px] font-mono mt-0.5">{selectedMember ? `ID: EA-${String(selectedMember.id).substring(0,4)}` : "Generating ID..."}</p>
               </div>
               <div className="flex items-center space-x-3">
-                {selectedMember && userPermissions.canShareQR && (
-                  <button type="button" onClick={() => setShowShareProfileModal(true)} className="bg-blue-500 hover:bg-blue-400 px-2 py-1 rounded text-[9px] font-bold uppercase tracking-wider transition flex items-center shadow-sm border border-blue-400">
-                    <span className="mr-1">🔗</span> Share
-                  </button>
-                )}
                 <button onClick={() => {setShowProfileModal(false); setSelectedMember(null);}} className="text-blue-200 hover:text-white text-lg ml-1">✕</button>
               </div>
             </div>
@@ -1354,12 +1484,23 @@ function EaglesArena() {
                ) : (
                   <div className="space-y-4">
                      {showPrayerHistory.prayerRequests.map((req, i) => (
-                        <div key={i} className="bg-white p-4 rounded-lg shadow-sm border border-purple-100">
+                        <div key={i} className="bg-white p-4 rounded-lg shadow-sm border border-purple-100 relative group">
                            <div className="flex justify-between items-start mb-2 border-b border-slate-100 pb-2">
                               <span className="text-[9px] font-bold text-purple-600 uppercase tracking-widest">{req.date}</span>
                               <span className={`text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded ${req.status === 'Answered' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{req.status || 'Pending'}</span>
                            </div>
                            <p className="text-xs text-slate-700 leading-relaxed font-medium">{req.request}</p>
+                           
+                           {/* 🛡️ THE FIX: Admin Delete Button */}
+                           {userPermissions.canDelete && (
+                              <button 
+                                onClick={() => handleDeletePrayerRequest(req.id)} 
+                                className="absolute top-3 right-3 text-red-400 hover:text-red-600 bg-red-50 hover:bg-red-100 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                title="Delete Prayer Request"
+                              >
+                                🗑️
+                              </button>
+                           )}
                         </div>
                      ))}
                   </div>
