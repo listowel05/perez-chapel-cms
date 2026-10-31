@@ -15,6 +15,17 @@ import ChangeTracker from "./pages/ChangeTracker";
 import BibleReader from "./components/BibleReader";
 import DemoBanner from './components/DemoBanner';
 
+// --- THE SECURITY BOUNCER ---
+// This intercepts the user before the page loads. 
+// If they have no token, it redirects them to login.
+const ProtectedRoute = ({ children }) => {
+  const token = localStorage.getItem('kht_token');
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
+
 function App() {
 
   // --- THE INVISIBLE GLOBAL TELEMETRY ENGINE (REFINED) ---
@@ -92,21 +103,23 @@ function App() {
     <Router>
       <DemoBanner />
       <Routes>
+        {/* Public Routes */}
         <Route path="/" element={<Navigate to="/login" replace />} />
-        
         <Route path="/login" element={<Login />} />
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/members" element={<MemberDirectory />} />
-        <Route path="/soul-winning" element={<SoulWinning />} />
-        <Route path="/eagles-arena" element={<EaglesArena />} />
-        <Route path="/attendance" element={<AttendanceLogs />} />
-        <Route path="/check-in" element={<CheckInUI />} />
-        <Route path="/finances" element={<FinancialLedger />} />
-        <Route path="/prayer" element={<PrayerTracker />} />
-        <Route path="/analytics" element={<GrowthAnalytics />} />
-        <Route path="/settings" element={<RolesAndSettings />} />
-        <Route path="/changes" element={<ChangeTracker />} />
-        <Route path="/bible" element={<BibleReader />} />
+        
+        {/* Protected Routes - Locked behind the Bouncer */}
+        <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+        <Route path="/members" element={<ProtectedRoute><MemberDirectory /></ProtectedRoute>} />
+        <Route path="/soul-winning" element={<ProtectedRoute><SoulWinning /></ProtectedRoute>} />
+        <Route path="/eagles-arena" element={<ProtectedRoute><EaglesArena /></ProtectedRoute>} />
+        <Route path="/attendance" element={<ProtectedRoute><AttendanceLogs /></ProtectedRoute>} />
+        <Route path="/check-in" element={<ProtectedRoute><CheckInUI /></ProtectedRoute>} />
+        <Route path="/finances" element={<ProtectedRoute><FinancialLedger /></ProtectedRoute>} />
+        <Route path="/prayer" element={<ProtectedRoute><PrayerTracker /></ProtectedRoute>} />
+        <Route path="/analytics" element={<ProtectedRoute><GrowthAnalytics /></ProtectedRoute>} />
+        <Route path="/settings" element={<ProtectedRoute><RolesAndSettings /></ProtectedRoute>} />
+        <Route path="/changes" element={<ProtectedRoute><ChangeTracker /></ProtectedRoute>} />
+        <Route path="/bible" element={<ProtectedRoute><BibleReader /></ProtectedRoute>} />
       </Routes>
     </Router>
   );
