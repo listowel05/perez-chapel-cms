@@ -55,7 +55,7 @@ function EaglesArena() {
 
   const [eagles, setEagles] = useState([]);
   const [eaLogs, setEaLogs] = useState([]);
-  const [prayerLogs, setPrayerLogs] = useState([]); // 🛡️ NEW STATE TO HOLD REQUESTS
+  const [prayerLogs, setPrayerLogs] = useState([]); 
   const [isLoading, setIsLoading] = useState(true);
   const [isReconciling, setIsReconciling] = useState(false);
 
@@ -65,7 +65,7 @@ function EaglesArena() {
   
   const [searchableNetwork, setSearchableNetwork] = useState([]);
 
-  // --- 🛡️ THE FIX: FETCH PRAYER REQUESTS ALONGSIDE EAGLES ---
+  // --- 🛡️ THE FIX: FETCH PRAYER REQUESTS DECODING ---
   const fetchData = async () => {
     const token = localStorage.getItem('kht_token');
     const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
@@ -74,7 +74,7 @@ function EaglesArena() {
       const [eaglesRes, logsRes, prayersRes] = await Promise.all([
         fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }),
         fetch('https://kht-backend.onrender.com/api/v1/eagles/attendance', { headers }),
-        fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }) // 🛡️ Fetching the requests!
+        fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }) 
       ]);
       
       let eaglesData = [];
@@ -82,7 +82,6 @@ function EaglesArena() {
 
       if (prayersRes.ok) {
          const pData = await prayersRes.json();
-         // Filter out actual Prayer Furnace sessions, keeping only the "Eagle Request" submissions
          mappedPrayers = pData.filter(p => p.intensity === "Eagle Request");
          setPrayerLogs(mappedPrayers);
       }
@@ -91,8 +90,9 @@ function EaglesArena() {
          const data = await eaglesRes.json();
          eaglesData = data.map(e => {
            const eagleId = `EA-${String(e.id).substring(0,4)}`;
-           // Match prayer requests to this specific eagle!
-           const myPrayers = mappedPrayers.filter(p => p.member_id === eagleId).map(p => ({
+           
+           // 🛡️ Decode the secret bracket ID inserted by PublicPrayerRequest
+           const myPrayers = mappedPrayers.filter(p => p.name && p.name.includes(`[${eagleId}]`)).map(p => ({
               id: p.id,
               date: p.date,
               request: p.focus,
@@ -110,7 +110,7 @@ function EaglesArena() {
              workSchoolLocation: e.work_school_location || "",
              joinDate: e.join_date,
              status: e.status || "Active",
-             prayerRequests: myPrayers // 🛡️ Attached directly to the profile!
+             prayerRequests: myPrayers 
            };
          });
          setEagles(eaglesData);
@@ -695,7 +695,6 @@ function EaglesArena() {
     }
   };
 
-  // 🛡️ THE FIX: Allows Admins to delete the prayer request permanently from the database!
   const handleDeletePrayerRequest = async (requestId) => {
     if (!userPermissions.canDelete) return alert("Access Denied.");
     if (!window.confirm("Delete this prayer request permanently?")) return;
@@ -707,7 +706,7 @@ function EaglesArena() {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        fetchData(); // Refresh to remove it from the list
+        fetchData(); 
         setShowPrayerHistory(prev => ({
            ...prev,
            prayerRequests: prev.prayerRequests.filter(req => req.id !== requestId)
@@ -1470,7 +1469,7 @@ function EaglesArena() {
                 <h3 className="font-bold text-sm tracking-wider flex items-center">
                   <span className="mr-2">🙏</span> Prayer Request History
                 </h3>
-                <p className="text-purple-200 text-[10px] mt-0.5">{showPrayerHistory.firstName} {showPrayerHistory.lastName} • ID: EA-{String(showPrayerHistory.id).substring(0,4)}</p>
+                <p className="text-purple-200 text-[10px] mt-0.5">{showPrayerHistory.firstName} {showPrayerHistory.lastName} • ID: {showPrayerHistory.displayId}</p>
               </div>
               <button onClick={() => setShowPrayerHistory(null)} className="text-purple-200 hover:text-white text-lg font-bold">✕</button>
             </div>

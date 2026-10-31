@@ -42,23 +42,25 @@ function PublicPrayerRequest() {
   };
 
   const submitPrayerToCloud = async (eagleId, name, requestText) => {
-    // We creatively use the PrayerLog table, tagging it as an "Eagle Request" 
-    // so it shows up in EaglesArena.jsx without breaking the database schema!
+    // 🛡️ THE FIX: We inject the ID into the Name field so it saves securely in the database
+    // without requiring schema changes. EaglesArena.jsx will decode this.
     const payload = {
-        member_id: eagleId,
-        name: name,
-        event: "Eagle's Arena Submission",
+        name: `[${eagleId}] ${name}`, 
         duration: 0, // We use duration 0 to mean "Pending", and 1 to mean "Answered"
         intensity: "Eagle Request",
         focus: requestText,
         date: new Date().toISOString().split('T')[0]
     };
     
-    await fetch('https://kht-backend.onrender.com/api/v1/prayer', {
+    const res = await fetch('https://kht-backend.onrender.com/api/v1/prayer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
     });
+    
+    if (!res.ok) {
+       throw new Error("Failed to save to database");
+    }
   };
 
   const handleKnownSubmit = async (e) => {
