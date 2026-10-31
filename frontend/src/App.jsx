@@ -15,6 +15,7 @@ import RolesAndSettings from './pages/RolesAndSettings';
 import ChangeTracker from "./pages/ChangeTracker";
 import BibleReader from "./components/BibleReader";
 import DemoBanner from './components/DemoBanner';
+import PublicRegistration from './pages/PublicRegistration';
 
 // --- THE SECURITY BOUNCER ---
 // This intercepts the user before the page loads. 
@@ -107,6 +108,7 @@ function App() {
         {/* Public Routes */}
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/join/directory" element={<PublicRegistration />} />
         
         {/* Protected Routes - Locked behind the Bouncer */}
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
