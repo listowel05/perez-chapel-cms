@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+Allow: /prayer-furnace
+Allow: /give
+Allow: /join/directory
+Allow: /prayer-request
+Allow: /bible
+
+Disallow: /dashboard
+Disallow: /members
+Disallow: /soul-winning
+Disallow: /eagles-arena
+Disallow: /attendance
+Disallow: /finances
+Disallow: /analytics
+Disallow: /settings
+Disallow: /changes
