@@ -19,17 +19,11 @@ export default function BibleReader() {
   const [fontSize, setFontSize] = useState(15);
   const [expandedTestament, setExpandedTestament] = useState("Old Testament");
 
-  // 🛡️ THE FIX: Public view detection state
-  const [isPublicView, setIsPublicView] = useState(false);
+  // 🛡️ THE FIX: Synchronous state initialization totally bypasses the split-second render trap!
+  const [isPublicView, setIsPublicView] = useState(() => !localStorage.getItem('kht_token'));
 
   const readerRef = useRef(null);
   
-  useEffect(() => {
-    // 🛡️ Detect if the user is public by checking for the admin token
-    const token = localStorage.getItem('kht_token');
-    if (!token) setIsPublicView(true);
-  }, []);
-
   useEffect(() => {
     let ignore = false;
 
@@ -208,7 +202,7 @@ export default function BibleReader() {
   return (
     <div className="flex min-h-screen bg-slate-50 relative font-sans text-slate-800">
       
-      {/* 🛡️ THE FIX: Completely hides the Admin Sidebar from the public view */}
+      {/* 🛡️ Completely hides the Admin Sidebar from the public view */}
       {!isPublicView && <Sidebar />}
 
       <div className={`flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-4 h-screen overflow-y-auto flex flex-col ${isPublicView ? 'max-w-6xl mx-auto' : ''}`}>
@@ -216,7 +210,7 @@ export default function BibleReader() {
         {/* COMPACT CMS HEADER */}
         <div className="shrink-0 sticky top-0 z-40 bg-slate-50/90 backdrop-blur-md pb-3 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-end shadow-sm mb-4 gap-3">
           
-          {/* 🛡️ THE FIX: Re-brands the entire header strictly for the Public View */}
+          {/* 🛡️ Re-brands the entire header strictly for the Public View */}
           <div className="flex items-center space-x-3">
             {isPublicView && (
                <img src="/pcikhtobuasi.png" alt="Church Logo" className="h-10 w-10 object-contain hidden md:block" />
@@ -241,7 +235,13 @@ export default function BibleReader() {
             </div>
           </div>
           
-          <div className="w-full md:w-auto">
+          <div className="w-full md:w-auto flex items-center space-x-2">
+            
+            {/* 🛡️ NEW BUTTON: Jump straight back to the Prayer Furnace */}
+            <button onClick={() => window.open('/prayer-furnace', '_blank')} className="justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center shrink-0">
+              <span className="mr-1">🔥</span> Prayer Furnace
+            </button>
+
             <select
               value={translation}
               onChange={(event) => setTranslation(event.target.value)}
@@ -388,7 +388,7 @@ export default function BibleReader() {
         </div>
       </div>
 
-      {/* 🛡️ THE FIX: Hides the Admin Assistant AI from the public view */}
+      {/* 🛡️ Hides the Admin Assistant AI from the public view */}
       {!isPublicView && <FloatingAI pageKey="bible-reader" aiContext={aiContext} />}
     </div>
   );

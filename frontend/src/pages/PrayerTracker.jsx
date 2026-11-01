@@ -40,20 +40,16 @@ function PrayerTracker() {
   const [filterEndDate, setFilterEndDate] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
 
-  const [userPermissions, setUserPermissions] = useState({ canDelete: false, canShareQR: false, canViewPrayerRequests: false, isSuperAdmin: false });
-  const [isPublicView, setIsPublicView] = useState(false);
+  // 🛡️ THE FIX: Synchronous State Initialization totally bypasses the split-second render trap!
+  const [isPublicView, setIsPublicView] = useState(() => !localStorage.getItem('kht_token'));
   
-  useEffect(() => {
-    const token = localStorage.getItem('kht_token');
-    if (!token) setIsPublicView(true);
-
+  const [userPermissions, setUserPermissions] = useState(() => {
     const sessionStr = localStorage.getItem('kht_active_session');
     const session = sessionStr ? JSON.parse(sessionStr) : { role: "Member" };
     const allPerms = JSON.parse(localStorage.getItem('kht_permissions_db_v5')) || {};
     const perms = allPerms[session.role] || { canDelete: false, canShareQR: false, canViewPrayerRequests: false };
-    
-    setUserPermissions({ ...perms, isSuperAdmin: session.role === 'Super Admin (IT)' });
-  }, []);
+    return { ...perms, isSuperAdmin: session.role === 'Super Admin (IT)' };
+  });
   
   const prayerLinkUrl = `${window.location.origin}/prayer-furnace`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(prayerLinkUrl)}`;
@@ -71,7 +67,7 @@ function PrayerTracker() {
     const token = localStorage.getItem('kht_token');
     if (!token) {
         setIsLoading(false);
-        return; // 🛡️ THE FIX: Public users do not fetch or download the secure database
+        return; 
     }
     const headers = { 'Authorization': `Bearer ${token}` };
 
@@ -145,7 +141,6 @@ function PrayerTracker() {
     return cleaned;
   };
 
-  // 🛡️ THE FIX: Verify phone via public drop-box for public users without needing the database
   const handleVerify = async (e) => {
     e.preventDefault();
     setVerificationError('');
@@ -203,7 +198,6 @@ function PrayerTracker() {
 
     const token = localStorage.getItem('kht_token');
     
-    // Fallback headers (no token required if dropping into public box - assumed handled in backend)
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -369,7 +363,6 @@ function PrayerTracker() {
   return (
     <div className="flex min-h-screen bg-slate-50 relative font-sans text-slate-800">
       
-      {/* 🛡️ THE FIX: Completely hides the Admin Sidebar from the public view */}
       {!isPublicView && <Sidebar />}
 
       <div className={`flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto ${isPublicView ? 'max-w-5xl mx-auto' : ''}`}>
@@ -389,7 +382,6 @@ function PrayerTracker() {
           
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             
-            {/* 🛡️ THE FIX: Only authorized Admins see the sensitive View Requests button */}
             {!isPublicView && (userPermissions.canViewPrayerRequests || userPermissions.isSuperAdmin) && (
                <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
                  <span className="mr-1 relative">
@@ -405,12 +397,10 @@ function PrayerTracker() {
                </button>
             )}
 
-            {/* 🛡️ THE FIX: Open Bible Tab! Visible to both public and admins */}
             <button onClick={() => window.open('/bible', '_blank')} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-blue-100 text-blue-700 border border-blue-200 rounded hover:bg-blue-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
               <span className="mr-1">📖</span> Open Bible
             </button>
             
-            {/* 🛡️ THE FIX: Public can see and share the timer link/QR too */}
             {(userPermissions.canShareQR || isPublicView) && (
               <>
                 <button onClick={() => setShowShareModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
@@ -505,45 +495,43 @@ function PrayerTracker() {
           </div>
         </div>
 
-        {/* 🛡️ THE FIX: Only Admins can see the Leaderboard and Ledger! */}
-        {!isPublicView && (
-          <div className="mb-6">
-             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top 5 Prayer Warriors (All-Time)</h3>
-             <div className="flex overflow-x-auto md:grid md:grid-cols-5 gap-3 pb-2 md:pb-0 snap-x">
-                {isLoading ? (
-                  <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs font-bold uppercase tracking-widest">
-                     <span className="animate-pulse">Loading Live Rankings...</span>
-                  </div>
-                ) : leaderboard.map((warrior, idx) => {
-                   let medal = "";
-                   let badgeColor = "bg-white border-slate-200 text-slate-800";
-                   let title = "Prayer Warrior";
-                   
-                   if (idx === 0) { medal = "🥇"; badgeColor = "bg-gradient-to-br from-yellow-100 to-yellow-300 border-yellow-400 text-yellow-900"; title = "Elite Warrior"; }
-                   if (idx === 1) { medal = "🥈"; badgeColor = "bg-slate-100 border-slate-300 text-slate-800"; title = "Vanguard"; }
-                   if (idx === 2) { medal = "🥉"; badgeColor = "bg-orange-50 border-orange-200 text-orange-900"; title = "Intercessor"; }
+        {/* 🛡️ VISIBLE TO PUBLIC: The Leaderboard drives engagement and healthy competition! */}
+        <div className="mb-6">
+           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top 5 Prayer Warriors (All-Time)</h3>
+           <div className="flex overflow-x-auto md:grid md:grid-cols-5 gap-3 pb-2 md:pb-0 snap-x">
+              {isLoading ? (
+                <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs font-bold uppercase tracking-widest">
+                   <span className="animate-pulse">Loading Live Rankings...</span>
+                </div>
+              ) : leaderboard.map((warrior, idx) => {
+                 let medal = "";
+                 let badgeColor = "bg-white border-slate-200 text-slate-800";
+                 let title = "Prayer Warrior";
+                 
+                 if (idx === 0) { medal = "🥇"; badgeColor = "bg-gradient-to-br from-yellow-100 to-yellow-300 border-yellow-400 text-yellow-900"; title = "Elite Warrior"; }
+                 if (idx === 1) { medal = "🥈"; badgeColor = "bg-slate-100 border-slate-300 text-slate-800"; title = "Vanguard"; }
+                 if (idx === 2) { medal = "🥉"; badgeColor = "bg-orange-50 border-orange-200 text-orange-900"; title = "Intercessor"; }
 
-                   return (
-                      <div key={warrior.name} className={`p-3 rounded-lg border shadow-sm flex flex-col items-center text-center min-w-[120px] md:min-w-0 snap-center ${badgeColor}`}>
-                         <div className="text-2xl mb-1">{medal}</div>
-                         <div className="text-[10px] font-black uppercase tracking-wider leading-tight mb-1">{warrior.name}</div>
-                         <div className="text-[8px] opacity-70 uppercase tracking-widest mb-2 font-bold">{title}</div>
-                         <div className="bg-white/50 w-full py-1 rounded text-[11px] font-mono font-bold border border-white/50">
-                            {formatSecondsToReadable(warrior.totalSeconds)}
-                         </div>
-                      </div>
-                   );
-                })}
-                {!isLoading && leaderboard.length === 0 && (
-                   <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs">
-                      No prayer records logged yet to calculate ranks.
-                   </div>
-                )}
-             </div>
-          </div>
-        )}
+                 return (
+                    <div key={warrior.name} className={`p-3 rounded-lg border shadow-sm flex flex-col items-center text-center min-w-[120px] md:min-w-0 snap-center ${badgeColor}`}>
+                       <div className="text-2xl mb-1">{medal}</div>
+                       <div className="text-[10px] font-black uppercase tracking-wider leading-tight mb-1">{warrior.name}</div>
+                       <div className="text-[8px] opacity-70 uppercase tracking-widest mb-2 font-bold">{title}</div>
+                       <div className="bg-white/50 w-full py-1 rounded text-[11px] font-mono font-bold border border-white/50">
+                          {formatSecondsToReadable(warrior.totalSeconds)}
+                       </div>
+                    </div>
+                 );
+              })}
+              {!isLoading && leaderboard.length === 0 && (
+                 <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs">
+                    No prayer records logged yet to calculate ranks.
+                 </div>
+              )}
+           </div>
+        </div>
 
-        {/* 🛡️ THE FIX: Only Admins can see the Sensitive Ledger! */}
+        {/* 🛡️ HIDDEN FROM PUBLIC: Only Admins can see the Sensitive Ledger! */}
         {!isPublicView && (
           <div>
             <div className="mb-3 flex flex-col md:flex-row md:justify-between items-start md:items-end gap-3 md:gap-0">
