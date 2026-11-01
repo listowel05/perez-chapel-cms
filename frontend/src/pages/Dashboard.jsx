@@ -14,7 +14,6 @@ const dashboardQuotes = [
 ];
 
 function Dashboard() {
-  // --- REAL DATA STATES ---
   const [totalMembers, setTotalMembers] = useState(0);
   const [totalEagles, setTotalEagles] = useState(0);
   const [soulsWon, setSoulsWon] = useState(0);
@@ -28,14 +27,11 @@ function Dashboard() {
   const [recentActivities, setRecentActivities] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   
-  // LIVE STATUS STATES
   const [liveStatus, setLiveStatus] = useState("No Services Currently Live");
   const [isAnyLive, setIsAnyLive] = useState(false);
   
-  // UI STATES
   const [quoteIndex, setQuoteIndex] = useState(0);
 
-  // Rotating Quotations Engine
   useEffect(() => {
     const interval = setInterval(() => {
       setQuoteIndex(prev => (prev + 1) % dashboardQuotes.length);
@@ -54,7 +50,6 @@ function Dashboard() {
     else setLiveStatus("No Services Currently Live");
   }, []);
 
-  // --- 🔴 FASTAPI BACKEND AGGREGATION ENGINE ---
   useEffect(() => {
     const fetchDashboardData = async () => {
       const token = localStorage.getItem('kht_token');
@@ -71,7 +66,6 @@ function Dashboard() {
 
         let freshLogs = [];
 
-        // 1. Members Directory & Workforce Math
         if (memRes.ok) {
            const parsed = await memRes.json();
            setTotalMembers(parsed.length);
@@ -87,7 +81,6 @@ function Dashboard() {
            });
         }
 
-        // 2. Eagle's Arena Network
         if (eagleRes.ok) {
            const parsed = await eagleRes.json();
            setTotalEagles(parsed.length);
@@ -96,7 +89,6 @@ function Dashboard() {
            });
         }
 
-        // 3. Soul Winning
         if (soulRes.ok) {
           const parsedSouls = await soulRes.json();
           setSoulsWon(parsedSouls.length);
@@ -106,7 +98,6 @@ function Dashboard() {
           });
         }
 
-        // 4. Prayer Furnace
         if (prayRes.ok) {
            const parsedPrayers = await prayRes.json();
            let totalSecs = 0;
@@ -125,7 +116,6 @@ function Dashboard() {
            setTotalPrayerTime(`${h}h ${m}m`);
         }
 
-        // 5. Attendance Logs & Calculate Service Health
         if (attRes.ok) {
           const parsedAttendance = await attRes.json();
           
@@ -211,30 +201,53 @@ function Dashboard() {
 
       <div className="flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto">
         
-        {/* --- PREMIUM BRANDED HEADER --- */}
-        <div className="flex flex-col gap-4 md:flex-row md:justify-between md:items-start mb-6 border-b border-slate-200 pb-5">
+        {/* --- PREMIUM RESPONSIVE HEADER --- */}
+        <div className="flex flex-col md:flex-row md:justify-between md:items-start mb-6 border-b border-slate-200 pb-5">
           
-          <div className="flex items-center md:items-start space-x-4">
-            <div className="shrink-0 bg-white p-1 rounded-xl shadow-sm border border-slate-100 hidden sm:block">
-              <img src="/pcikhtobuasi.png" alt="Church Logo" className="w-12 h-12 md:w-14 md:h-14 object-contain rounded-lg" crossOrigin="anonymous" />
+          <div className="flex items-start space-x-3 md:space-x-4 w-full md:w-auto">
+            
+            {/* Logo - Now gorgeously visible on both Mobile & Desktop! */}
+            <div className="shrink-0 bg-white p-1.5 rounded-xl shadow-sm border border-slate-100">
+              <img src="/pcikhtobuasi.png" alt="Church Logo" className="w-10 h-10 md:w-14 md:h-14 object-contain rounded-lg" crossOrigin="anonymous" />
             </div>
             
-            <div>
-              <p className="text-[9px] md:text-[10px] text-indigo-600 font-bold uppercase tracking-[0.2em] mb-0.5">
-                Perez Chapel International • Kingdom Hill Temple - Obuasi
+            {/* Text Content */}
+            <div className="flex-1 min-w-0 pr-1 md:pr-0">
+              <p className="text-[8px] md:text-[10px] text-indigo-600 font-bold uppercase tracking-[0.15em] mb-0.5 truncate">
+                PCI • Kingdom Hill Temple
               </p>
-              <h1 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight leading-tight">Executive Dashboard</h1>
               
-              <div className="mt-1.5 h-4 flex items-center">
-                <p className="text-[10px] md:text-[11px] text-slate-500 font-medium italic animate-fade-in transition-opacity">
+              <div className="flex justify-between items-center md:block">
+                <h1 className="text-xl md:text-3xl font-black text-slate-900 tracking-tight leading-tight truncate">
+                  Executive Dashboard
+                </h1>
+                
+                {/* Status Badge (Mobile Only) - Snaps elegantly to the right */}
+                <div className="md:hidden shrink-0 ml-2">
+                  <div className={`flex items-center space-x-1.5 px-2 py-1 rounded-full shadow-sm border ${isAnyLive ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-100 border-slate-200'}`}>
+                    <span className="flex h-1.5 w-1.5 relative">
+                      <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isAnyLive ? 'bg-emerald-400' : 'bg-slate-400'}`}></span>
+                      <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${isAnyLive ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
+                    </span>
+                    <span className={`text-[7px] font-bold uppercase tracking-widest ${isAnyLive ? 'text-emerald-700' : 'text-slate-500'}`}>
+                       {isAnyLive ? 'Online' : 'Standby'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              
+              {/* Rotating Quotations */}
+              <div className="mt-1 md:mt-1.5 min-h-[1.5rem] flex items-start">
+                <p className="text-[9px] md:text-[11px] text-slate-500 font-medium italic animate-fade-in transition-opacity leading-snug line-clamp-2 md:line-clamp-none">
                   {dashboardQuotes[quoteIndex]}
                 </p>
               </div>
             </div>
           </div>
           
-          <div className="flex flex-col items-start md:items-end mt-2 md:mt-0">
-            <div className={`flex items-center space-x-2 px-3 py-1.5 rounded shadow-sm border ${isAnyLive ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-100 border-slate-200'}`}>
+          {/* Status Badge (Desktop Only) */}
+          <div className="hidden md:flex shrink-0 mt-2 md:mt-0">
+            <div className={`flex items-center space-x-2 px-3 py-1.5 rounded-full shadow-sm border ${isAnyLive ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-100 border-slate-200'}`}>
               <span className="flex h-2 w-2 relative">
                 <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isAnyLive ? 'bg-emerald-400' : 'bg-slate-400'}`}></span>
                 <span className={`relative inline-flex rounded-full h-2 w-2 ${isAnyLive ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
@@ -247,7 +260,6 @@ function Dashboard() {
           
         </div>
         
-        {/* --- GLOBAL METRICS CARDS --- */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-6">
           
           <div className="bg-white p-3 rounded-lg shadow-sm border border-slate-200 hover:shadow-md transition col-span-2 lg:col-span-1">
@@ -318,7 +330,6 @@ function Dashboard() {
 
         </div>
 
-        {/* --- MAIN DASHBOARD CONTENT --- */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
           <div className="lg:col-span-2 bg-white p-3 md:p-5 rounded-xl shadow-sm border border-slate-200 min-h-[400px]">
@@ -367,7 +378,6 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* --- 🚀 SYSTEM UPGRADES & QUICK LINKS PANEL --- */}
         <div className="mt-6 grid grid-cols-1">
           <div className="bg-gradient-to-r from-slate-900 to-indigo-950 p-5 md:p-6 rounded-xl shadow-lg border border-slate-800 text-white flex flex-col md:flex-row items-center justify-between">
              <div className="mb-4 md:mb-0 text-center md:text-left">
@@ -397,7 +407,6 @@ function Dashboard() {
 
       <FloatingAI pageKey="dashboard" aiContext={aiContext} />
 
-      {/* --- CONTACT IT ADMIN MODAL --- */}
       <div id="contact-modal" className="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
           <div className="bg-slate-900 p-4 border-b border-slate-800 flex justify-between items-center text-white">
