@@ -1,3 +1,4 @@
+// Force Vercel Update 3
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
@@ -41,8 +42,8 @@ function Sidebar() {
   const [showSupportModal, setShowSupportModal] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
-  // 🛡️ NEW: Notification State Engine
-  const [notifications, setNotifications] = useState({ soul: 0, fin: 0, pray: 0 });
+  // 🛡️ THE FIX: Added Member Directory (dir) and Eagle's Arena (ea) to the state tracker!
+  const [notifications, setNotifications] = useState({ dir: 0, ea: 0, soul: 0, fin: 0, pray: 0 });
 
   const pathRef = useRef(location.pathname);
   pathRef.current = location.pathname;
@@ -87,7 +88,7 @@ function Sidebar() {
     };
   }, []);
 
-  // 🧠 LIVE NOTIFICATION ENGINE
+  // 🧠 LIVE NOTIFICATION ENGINE (NOW TRACKING 5 DATABASES)
   useEffect(() => {
     let isMounted = true;
     
@@ -98,14 +99,24 @@ function Sidebar() {
       const headers = { 'Authorization': `Bearer ${token}` };
       
       try {
-        const [soulRes, finRes, prayRes] = await Promise.all([
+        const [memRes, eaRes, soulRes, finRes, prayRes] = await Promise.all([
+          fetch('https://kht-backend.onrender.com/api/v1/members', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }).catch(() => null),
           fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }).catch(() => null),
           fetch('https://kht-backend.onrender.com/api/v1/finances', { headers }).catch(() => null),
           fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }).catch(() => null)
         ]);
 
-        let soulCount = 0, finCount = 0, prayCount = 0;
+        let dirCount = 0, eaCount = 0, soulCount = 0, finCount = 0, prayCount = 0;
 
+        if (memRes && memRes.ok) {
+          const data = await memRes.json();
+          dirCount = data.filter(m => m.status === 'Pending').length;
+        }
+        if (eaRes && eaRes.ok) {
+          const data = await eaRes.json();
+          eaCount = data.filter(e => e.status === 'Pending').length;
+        }
         if (soulRes && soulRes.ok) {
           const data = await soulRes.json();
           soulCount = data.filter(s => s.status === 'Pending').length;
@@ -116,19 +127,17 @@ function Sidebar() {
         }
         if (prayRes && prayRes.ok) {
           const data = await prayRes.json();
-          // Duration 1 means answered, anything else is pending
           prayCount = data.filter(p => p.intensity === 'Eagle Request' && p.duration !== '1').length;
         }
 
         if (isMounted) {
-          setNotifications({ soul: soulCount, fin: finCount, pray: prayCount });
+          setNotifications({ dir: dirCount, ea: eaCount, soul: soulCount, fin: finCount, pray: prayCount });
         }
       } catch (err) {
         // Silently skip if network drops
       }
     };
 
-    // Run immediately, then every 15 seconds
     if (currentUser) {
       fetchNotifications();
       const notifInterval = setInterval(fetchNotifications, 15000);
@@ -191,7 +200,6 @@ function Sidebar() {
 
   return (
     <>
-      {/* --- MOBILE HAMBURGER BUTTON --- */}
       <button 
         onClick={() => setIsOpen(true)}
         className="md:hidden fixed bottom-6 left-4 z-[90] bg-indigo-600 text-white px-4 py-3 rounded-full shadow-2xl flex items-center justify-center font-bold uppercase tracking-widest text-[10px] border-2 border-indigo-400"
@@ -199,7 +207,6 @@ function Sidebar() {
         ☰ Menu
       </button>
 
-      {/* --- MOBILE OVERLAY (Click to close) --- */}
       {isOpen && (
         <div 
           onClick={() => setIsOpen(false)} 
@@ -211,13 +218,11 @@ function Sidebar() {
         
         <button onClick={() => setIsOpen(false)} className="md:hidden absolute top-4 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
 
-        {/* LOGO AREA */}
         <div className="px-3 py-3 md:px-2.5 md:py-2.5 md:pb-1 mt-1 md:mt-0">
           <h2 className="text-xl md:text-lg font-bold text-white tracking-wide leading-tight">Kingdom Hill</h2>
           <p className="text-indigo-400 text-[9px] md:text-[8px] uppercase tracking-[0.2em] font-bold">Management System</p>
         </div>
 
-        {/* USER PROFILE */}
         <div className="mx-2.5 mt-1.5 mb-1.5 md:mx-2 md:mt-1 md:mb-1 bg-slate-800/60 border border-slate-700/50 p-1.5 rounded flex items-center shadow-inner">
            <div className={`h-6 w-6 md:h-5 md:w-5 rounded flex items-center justify-center font-bold text-[9px] md:text-[8px] mr-1.5 flex-shrink-0 ${currentUser.role === 'Super Admin (IT)' ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30' : 'bg-slate-700 text-slate-400 border border-slate-600'}`}>
              {currentUser.role === 'Super Admin (IT)' ? '🛡️' : '👤'}
@@ -228,7 +233,6 @@ function Sidebar() {
            </div>
         </div>
         
-        {/* NAVIGATION LIST */}
         <nav className="flex-1 px-2.5 py-1 md:px-1.5 md:py-0 space-y-0 overflow-y-auto custom-scrollbar">
           <Link 
             to="/dashboard" 
@@ -256,17 +260,18 @@ function Sidebar() {
                       onClick={() => logNavigation(mod.name, mod.path)}
                       className={`flex items-center justify-between px-2.5 py-1.5 md:px-2 md:py-1 rounded text-[11px] font-medium mt-0.5 ${isActive(mod.path)}`}
                     >
+                      {/* 🛡️ Moved the dot to sit right next to the menu text! */}
                       <div className="flex items-center">
-                        <span className="mr-2 opacity-70 text-sm md:text-xs">{mod.icon}</span> {mod.name}
+                        <span className="mr-2 opacity-70 text-sm md:text-xs">{mod.icon}</span> 
+                        <span>{mod.name}</span>
+                        
+                        {notifications[mod.id] > 0 && (
+                          <span className="flex h-2 w-2 relative ml-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)]"></span>
+                          </span>
+                        )}
                       </div>
-                      
-                      {/* 🛡️ LIVE NOTIFICATION BADGE INJECTION */}
-                      {notifications[mod.id] > 0 && (
-                        <span className="flex h-2 w-2 relative">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)]"></span>
-                        </span>
-                      )}
                     </Link>
                   );
                 })}
@@ -275,7 +280,6 @@ function Sidebar() {
           })}
         </nav>
 
-        {/* FOOTER ACTIONS */}
         <div className="p-2.5 md:p-1.5 border-t border-slate-800 space-y-0.5">
           <button 
             onClick={() => { setIsOpen(false); setShowSupportModal(true); logNavigation('IT Support', 'Modal'); }} 
@@ -292,7 +296,6 @@ function Sidebar() {
         </div>
       </div>
 
-      {/* --- IT SUPPORT MODAL --- */}
       {showSupportModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
