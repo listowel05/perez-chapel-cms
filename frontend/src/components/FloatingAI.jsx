@@ -15,13 +15,15 @@ const MODEL_STORAGE = 'kht_gemini_model';
 // The API key is read from your project's .env file (Vite only exposes names
 // that start with VITE_). Restart `npm run dev` after changing .env.
 //   .env  ->  VITE_GEMINI_API_KEY=your_key_here
-// If .env has no key, the ⚙️ paste box still works as a fallback.
+// If .env has no key (and none was saved earlier), the widget runs in Offline Mode.
 const ENV_API_KEY = String(import.meta.env.VITE_GEMINI_API_KEY || '').replace(/\s+/g, '');
 
-// Optional: pin the model in .env so it is always tried first, e.g.
-//   .env  ->  VITE_GEMINI_MODEL=gemini-3.6-flash
-// Leave it out to let the widget pick and remember a working model itself.
-const ENV_MODEL = String(import.meta.env.VITE_GEMINI_MODEL || '').trim();
+// The model that is tried FIRST on every message: gemini-3.6-flash.
+// You can override it in .env with VITE_GEMINI_MODEL=model-name.
+// If it fails or hangs, the widget automatically falls back to the other
+// models (remembered one, live model list, last-resort names), so a future
+// Gemini model change will not break the chat.
+const ENV_MODEL = String(import.meta.env.VITE_GEMINI_MODEL || '').trim() || 'gemini-3.6-flash';
 
 // Models that hang or fail are remembered for 10 minutes and tried last.
 const BAD_MODELS_STORAGE = 'kht_gemini_bad_models';
@@ -93,7 +95,7 @@ const isKeyProblem = (err) =>
 const explainGeminiError = (err) => {
   const detail = `\n\nDetails: ${err.message}`;
   if (err.status === 0) return `Could not reach Google. Check your internet connection (or any ad-blocker/firewall blocking generativelanguage.googleapis.com) and try again.${detail}`;
-  if (err.status === 401 || (err.status === 400 && /api key/i.test(err.message))) return `Google rejected the API key. Click ⚙️, paste the full key again (nothing before or after it) and press Save. If it still fails, create a new key in Google AI Studio.${detail}`;
+  if (err.status === 401 || (err.status === 400 && /api key/i.test(err.message))) return `Google rejected the API key. Check VITE_GEMINI_API_KEY in your frontend .env file (the full key, nothing before or after it) and restart the dev server. If it still fails, create a new key in Google AI Studio.${detail}`;
   if (err.status === 403) return `Google denied access for this key's project. Make sure the Gemini API is enabled for the project, the key has no restrictions blocking this website, and the project is not blocked.${detail}`;
   if (err.status === 429) return `Google's usage limit was reached for this key. Wait a minute and try again, or use a key from another project.${detail}`;
   if (err.status === 408) {
@@ -456,27 +458,9 @@ Professional, insightful, helpful, and grounded in biblical wisdom when appropri
               </div>
             </div>
             <div className="flex items-center space-x-3">
-              <button onClick={() => setIsConfigOpen(!isConfigOpen)} className="text-indigo-200 hover:text-white transition">⚙️</button>
               <button onClick={() => setIsOpen(false)} className="bg-indigo-500 hover:bg-red-500 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors shadow-sm">✕</button>
             </div>
           </div>
-
-          {isConfigOpen && (
-            <div className="bg-slate-900 p-4 shrink-0 border-b border-slate-800">
-               <p className="text-[9px] text-slate-300 font-bold mb-2 uppercase tracking-widest">AI Engine Configuration</p>
-               {ENV_API_KEY ? (
-                 <p className="text-[10px] text-emerald-400 font-bold tracking-wide">🔒 API key loaded from .env (VITE_GEMINI_API_KEY)</p>
-               ) : (
-                 <form onSubmit={saveApiKey} className="flex space-x-2">
-                   <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Paste Gemini API Key..." className="flex-1 bg-slate-800 text-white text-[10px] px-2 py-1.5 rounded border border-slate-700 outline-none" />
-                   <button type="submit" className="bg-indigo-600 text-white px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-wider">Save</button>
-                 </form>
-               )}
-               <p className="text-[8px] text-slate-400 mt-2 tracking-wide">
-                 {activeModel ? `Connected model: ${activeModel}` : (apiKey ? 'Best available model is detected automatically on your next message.' : 'No API key found: running in Offline Mode. Add VITE_GEMINI_API_KEY to your .env file and restart the dev server, or paste a key above.')}
-               </p>
-            </div>
-          )}
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50 custom-scrollbar">
             {messages.map((msg, idx) => (
