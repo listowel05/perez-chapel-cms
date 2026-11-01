@@ -30,6 +30,11 @@ function PrayerTracker() {
   
   const [showShareModal, setShowShareModal] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
+  
+  // 🛡️ NEW: Prayer Request Inbox States
+  const [showPrayerRequestsModal, setShowPrayerRequestsModal] = useState(false);
+  const [showRequestShare, setShowRequestShare] = useState(false);
+  
   const [linkCopied, setLinkCopied] = useState('');
 
   const [filterStartDate, setFilterStartDate] = useState('');
@@ -47,21 +52,21 @@ function PrayerTracker() {
   
   const prayerLinkUrl = `${window.location.origin}/prayer-furnace`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(prayerLinkUrl)}`;
+  
+  const prayerRequestLinkUrl = `${window.location.origin}/prayer-request`;
+  const requestQrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(prayerRequestLinkUrl)}`;
 
   const timerRef = useRef(null);
   const quoteTimerRef = useRef(null);
 
-  // --- 🔴 FASTAPI BACKEND INTEGRATION ---
   const [prayerLogs, setPrayerLogs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // --- 🛡️ THE FIX: JWT SECURED DATA SYNC ---
   const fetchData = async () => {
     const token = localStorage.getItem('kht_token');
     const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
 
     try {
-      // 1. Fetch Prayer Logs
       const prayerRes = await fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers });
       if (prayerRes.ok) {
         const data = await prayerRes.json();
@@ -73,12 +78,12 @@ function PrayerTracker() {
            startTime: l.start_time,
            endTime: l.end_time,
            duration: l.duration,
-           intensity: l.intensity
+           intensity: l.intensity,
+           focus: l.focus // 🛡️ THE FIX: Extracted to display the prayer message
         }));
         setPrayerLogs(formattedLogs);
       }
 
-      // 2. Fetch all databases to populate the global verification roster
       const [memRes, soulRes, eaRes] = await Promise.all([
         fetch('https://kht-backend.onrender.com/api/v1/members', { headers }),
         fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }),
@@ -159,7 +164,6 @@ function PrayerTracker() {
     setIsPraying(true);
   };
 
-  // --- 🛡️ THE FIX: FLEXIBLE JWT LOGGING ---
   const handleEndPrayer = async () => {
     const endTime = new Date();
     const durationMins = Math.floor(timeElapsed / 60);
@@ -207,11 +211,10 @@ function PrayerTracker() {
     setPhoneInput('');
   };
 
-  // --- 🛡️ THE FIX: STRICT JWT DELETION ---
   const handleDelete = async (idToDelete) => {
     if (!userPermissions.canDelete) return alert("Access Denied.");
     
-    if (window.confirm("CRITICAL WARNING: Are you sure you want to permanently delete this prayer log? This action will completely erase the record from the secure database.")) {
+    if (window.confirm("CRITICAL WARNING: Are you sure you want to permanently delete this log? This action will completely erase the record from the secure database.")) {
       const token = localStorage.getItem('kht_token');
       try {
         const response = await fetch(`https://kht-backend.onrender.com/api/v1/prayer/${idToDelete}`, {
@@ -237,14 +240,14 @@ function PrayerTracker() {
     setTimeout(() => setLinkCopied(''), 2000);
   };
 
-  const downloadQRCode = async () => {
+  const downloadQRCode = async (url, filename) => {
     try {
-      const response = await fetch(qrImageUrl);
+      const response = await fetch(url);
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
+      const objUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = url;
-      link.download = `PCI_Prayer_Furnace_QR.png`;
+      link.href = objUrl;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -268,8 +271,13 @@ function PrayerTracker() {
 
   const currentTheme = getTheme();
 
-  // --- LEADERBOARD & TIME PARSING ENGINE ---
+  // --- 🛡️ THE FIX: INTELLIGENT ROUTING OF LOGS ---
+  // We separate the true Prayer Shifts from the incoming Prayer Requests!
+  const shiftLogs = prayerLogs.filter(log => log.intensity !== "Eagle Request");
+  const prayerRequestLogs = prayerLogs.filter(log => log.intensity === "Eagle Request");
+
   const parseDurationToSeconds = (durStr) => {
+    if (!durStr) return 0;
     let totalSecs = 0;
     const hMatch = durStr.match(/(\d+)h/);
     const mMatch = durStr.match(/(\d+)m/);
@@ -289,17 +297,16 @@ function PrayerTracker() {
     return `${s}s`;
   };
 
+  // Only rank people based on true shifts
   const warriorStats = {};
-  prayerLogs.forEach(log => {
+  shiftLogs.forEach(log => {
      if (!warriorStats[log.staff]) warriorStats[log.staff] = { name: log.staff, totalSeconds: 0 };
      warriorStats[log.staff].totalSeconds += parseDurationToSeconds(log.duration);
   });
   const leaderboard = Object.values(warriorStats).sort((a,b) => b.totalSeconds - a.totalSeconds).slice(0, 5);
 
-  // --- SMART CROSS-DATABASE PHONE RESOLUTION ENGINE ---
   const searchPhoneStr = normalizePhone(ledgerSearch);
   const isSearchingPhone = searchPhoneStr.length > 2;
-  
   let resolvedSearchName = ledgerSearch; 
   
   const directoryMatches = allMembers.filter(m => {
@@ -316,7 +323,8 @@ function PrayerTracker() {
 
   const matchedNamesLower = directoryMatches.map(m => `${m.firstName} ${m.lastName}`.toLowerCase());
 
-  const filteredLogs = prayerLogs.filter(log => {
+  // Only display shifts in the main ledger
+  const filteredLogs = shiftLogs.filter(log => {
      if (filterStartDate && new Date(log.date) < new Date(filterStartDate)) return false;
      if (filterEndDate && new Date(log.date) > new Date(filterEndDate)) return false;
      
@@ -331,11 +339,11 @@ function PrayerTracker() {
 
   const totalFilteredSeconds = filteredLogs.reduce((acc, log) => acc + parseDurationToSeconds(log.duration), 0);
 
-  // --- 🧠 AI PIPELINE ---
   const aiContext = {
     pageTitle: "Global Prayer Furnace",
     stats: {
-      totalLogs: prayerLogs.length,
+      totalLogs: shiftLogs.length,
+      pendingRequests: prayerRequestLogs.length,
       totalFilteredTime: formatSecondsToReadable(totalFilteredSeconds),
       isPrayingNow: isPraying
     },
@@ -350,7 +358,7 @@ function PrayerTracker() {
 
       <div className="flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto">
         
-        {/* --- COMPACT MOBILE-RESPONSIVE HEADER --- */}
+        {/* --- COMPACT HEADER --- */}
         <div className="flex flex-col gap-3 md:gap-0 md:flex-row md:justify-between md:items-end mb-4 border-b border-slate-200 pb-3">
           <div>
             <h1 className="text-xl font-bold text-slate-800 leading-tight">PCI Kingdom Hill Temple Obuasi</h1>
@@ -362,6 +370,10 @@ function PrayerTracker() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {userPermissions.canShareQR && (
               <>
+                {/* 🛡️ NEW: Global Prayer Requests Inbox Button */}
+                <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+                  <span className="mr-1">🙏</span> View Requests
+                </button>
                 <button onClick={() => setShowShareModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
                   <span className="mr-1">🔗</span> Link
                 </button>
@@ -588,7 +600,98 @@ function PrayerTracker() {
 
       <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />
 
-      {/* --- SHARE LINK MODAL --- */}
+      {/* --- 🛡️ NEW: DEDICATED PRAYER REQUESTS INBOX MODAL --- */}
+      {showPrayerRequestsModal && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] overflow-hidden border border-slate-200 flex flex-col animate-scale-in">
+            
+            <div className="bg-purple-700 p-4 flex justify-between items-center text-white shrink-0">
+              <div>
+                <h3 className="font-bold text-sm tracking-wider flex items-center">
+                  <span className="mr-2">🙏</span> Global Prayer Requests Inbox
+                </h3>
+                <p className="text-purple-200 text-[10px] mt-0.5 uppercase tracking-widest">Corporate & Personal Petitions</p>
+              </div>
+              <div className="flex items-center space-x-3">
+                {userPermissions.canShareQR && (
+                  <button onClick={() => setShowRequestShare(!showRequestShare)} className="bg-purple-600 hover:bg-purple-500 border border-purple-500 px-3 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition shadow-sm flex items-center">
+                    <span className="mr-1">🔗</span> Share Form
+                  </button>
+                )}
+                <button onClick={() => setShowPrayerRequestsModal(false)} className="text-purple-200 hover:text-white text-xl font-bold ml-2">✕</button>
+              </div>
+            </div>
+            
+            {showRequestShare && (
+                <div className="bg-purple-50 p-5 border-b border-purple-100 shrink-0 animate-fade-in flex flex-col md:flex-row gap-4 items-center">
+                    <div className="bg-white p-2 rounded shadow-sm border border-slate-200 group relative">
+                        <img src={requestQrImageUrl} alt="Prayer Request QR" className="w-24 h-24" />
+                        <div className="absolute inset-0 bg-black/60 rounded opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                           <button onClick={() => downloadQRCode(requestQrImageUrl, "KHT_Prayer_Request_QR.png")} className="bg-purple-600 hover:bg-purple-700 text-white p-2 rounded-full shadow-lg text-xs" title="Download QR">📥</button>
+                        </div>
+                    </div>
+                    <div className="flex-1">
+                        <p className="text-[11px] font-bold text-purple-800 uppercase tracking-widest mb-1">Public Prayer Request Link</p>
+                        <p className="text-[10px] text-slate-600 mb-3">Share this link or QR code to allow anyone (Physical or Online) to submit a prayer request securely.</p>
+                        <div className="flex items-center bg-white border border-slate-300 rounded p-1 mb-2">
+                          <input type="text" readOnly value={prayerRequestLinkUrl} className="bg-transparent flex-1 text-[10px] text-slate-600 outline-none px-2 font-mono" />
+                          <button onClick={() => handleCopy(prayerRequestLinkUrl, 'reqShare')} className={`${linkCopied === 'reqShare' ? 'bg-emerald-500' : 'bg-purple-600'} text-white px-3 py-1.5 rounded text-[9px] font-bold hover:bg-purple-700 transition uppercase tracking-wider shadow-sm`}>
+                            {linkCopied === 'reqShare' ? '✓ Copied' : 'Copy'}
+                          </button>
+                        </div>
+                        <button onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(`Submit your prayer requests to Kingdom Hill here: ${prayerRequestLinkUrl}`)}`, '_blank')} className="w-full bg-emerald-500 hover:bg-emerald-600 text-white py-1.5 rounded text-[9px] font-bold uppercase tracking-widest transition flex justify-center items-center shadow-sm">
+                          <span className="mr-2">💬</span> Share Link to WhatsApp
+                        </button>
+                    </div>
+                </div>
+            )}
+            
+            <div className="flex-1 overflow-y-auto bg-slate-50 p-4 md:p-6 space-y-4">
+               {prayerRequestLogs.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+                     <span className="text-5xl mb-4 opacity-50">🕊️</span>
+                     <p className="font-bold text-xs uppercase tracking-widest">The Inbox is currently empty.</p>
+                  </div>
+               ) : prayerRequestLogs.map(req => {
+                   let displayId = "UNKNOWN";
+                   let displayName = req.staff;
+                   
+                   // Extract the ID and Real Name from the database payload structure!
+                   const match = req.staff.match(/^\[(.*?)\]\s*(.*)$/);
+                   if (match) {
+                      displayId = match[1];
+                      displayName = match[2];
+                   }
+                   
+                   return (
+                     <div key={req.id} className="bg-white p-5 rounded-lg shadow-sm border border-purple-100 relative group">
+                        <div className="flex justify-between items-start mb-3 border-b border-slate-100 pb-3">
+                            <div>
+                                <h4 className="font-bold text-slate-800 text-sm">{displayName}</h4>
+                                <p className="text-[9px] text-slate-400 font-mono mt-0.5">ID: {displayId} • Submitted: {req.date} at {req.startTime}</p>
+                            </div>
+                            <span className={`text-[9px] font-bold uppercase tracking-widest px-2 py-1 rounded shadow-sm ${req.duration === '1' ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-amber-100 text-amber-700 border border-amber-200'}`}>
+                                {req.duration === '1' ? 'Answered' : 'Pending'}
+                            </span>
+                        </div>
+                        <p className="text-sm text-slate-700 leading-relaxed font-medium whitespace-pre-wrap">{req.focus}</p>
+                        
+                        {userPermissions.canDelete && (
+                           <div className="mt-4 pt-3 border-t border-slate-50 flex justify-end">
+                              <button onClick={() => handleDelete(req.id)} className="text-red-400 hover:text-red-600 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-wider transition shadow-sm">
+                                Delete Request
+                              </button>
+                           </div>
+                        )}
+                     </div>
+                   )
+               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- SHARE TIMER LINK MODAL --- */}
       {showShareModal && userPermissions.canShareQR && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
@@ -631,7 +734,7 @@ function PrayerTracker() {
               <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-inner mb-5 relative group">
                 <img src={qrImageUrl} alt="Prayer QR Code" className="w-48 h-48 mx-auto" crossOrigin="anonymous" />
                 <div className="absolute inset-0 bg-black/60 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <button onClick={downloadQRCode} className="bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center shadow-lg">
+                  <button onClick={() => downloadQRCode(qrImageUrl, "KHT_Furnace_QR.png")} className="bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center shadow-lg">
                     <span className="mr-2">📥</span> Download Print
                   </button>
                 </div>

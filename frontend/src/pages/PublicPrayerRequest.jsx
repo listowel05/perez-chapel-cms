@@ -42,23 +42,24 @@ function PublicPrayerRequest() {
   };
 
   const submitPrayerToCloud = async (eagleId, name, requestText) => {
-    // 🛡️ THE FIX: We are now explicitly passing the 4 missing shift fields 
-    // (staff, role, start_time, end_time) that the Prayer Furnace database schema strictly demands!
+    const currentTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const formattedName = `[${eagleId}] ${name}`;
+    
+    // 🛡️ THE FIX: We pass the real time and dynamic name to the exact fields the Prayer Furnace expects!
     const payload = {
         member_id: eagleId,
         event: "Eagle's Arena Submission",
-        time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-        name: `[${eagleId}] ${name}`, 
+        time: currentTime,
+        name: formattedName, 
         duration: "0", 
         intensity: "Eagle Request",
         focus: requestText,
         date: new Date().toISOString().split('T')[0],
         
-        // --- INJECTED SCHEMA REQUIREMENTS ---
-        staff: "System Auto-Log",
+        staff: formattedName, 
         role: "Online Petitioner",
-        start_time: "00:00",
-        end_time: "00:00"
+        start_time: currentTime,
+        end_time: currentTime
     };
     
     const res = await fetch('https://kht-backend.onrender.com/api/v1/prayer', {
