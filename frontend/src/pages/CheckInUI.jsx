@@ -1,31 +1,28 @@
 import { useState, useEffect } from 'react';
 
 function CheckInUI() {
-  const [step, setStep] = useState(1); // 1: Search, 2: Found/Check-in, 3: New Visitor Form, 4: Success
+  const [step, setStep] = useState(1); 
   const [phoneInput, setPhoneInput] = useState('');
   const [foundMember, setFoundMember] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   
-  // --- SMART URL DETECTION ---
   const currentPath = window.location.pathname;
   const isEaglesArena = currentPath.includes('eagles-arena');
-  const dynamicEventName = isEaglesArena ? `${new Date().toLocaleString('en-US', { weekday: 'long' })} Prayer Session` : "Sunday Service";
+  const dynamicEventName = isEaglesArena ? `${new Date().toLocaleString('en-US', { weekday: 'long' })} Prayer Session` : "Sunday Service (9AM-12PM)";
   
-  // Dynamic Styling
   const themeClass = isEaglesArena ? "bg-blue-600" : "bg-indigo-600";
   const hoverClass = isEaglesArena ? "hover:bg-blue-700" : "hover:bg-indigo-700";
   const textClass = isEaglesArena ? "text-blue-600" : "text-indigo-600";
   const focusClass = isEaglesArena ? "focus:border-blue-600" : "focus:border-indigo-600";
   const bgContainer = isEaglesArena ? "bg-blue-900" : "bg-indigo-900";
 
-  // Timer for idle auto-submit on form
   useEffect(() => {
     let timer;
     if (step === 3 || step === 4) {
       timer = setTimeout(() => {
         setStep(1);
         setPhoneInput('');
-      }, step === 3 ? 180000 : 15000); // 3 mins for form, 15 secs for success screen
+      }, step === 3 ? 180000 : 15000); 
     }
     return () => clearTimeout(timer);
   }, [step]);
@@ -38,7 +35,6 @@ function CheckInUI() {
     return cleaned;
   };
 
-  // 🛡️ THE FIX: Secure, unauthenticated verification ping instead of downloading the whole database
   const handleSearch = async (e) => {
     e.preventDefault();
     const searchPhone = normalizePhone(phoneInput);
@@ -53,7 +49,7 @@ function CheckInUI() {
                 setFoundMember(data);
                 setStep(2); 
             } else {
-                setStep(3); // Phone not in DB -> New Visitor
+                setStep(3); 
             }
         } else {
             setStep(3);
@@ -71,10 +67,13 @@ function CheckInUI() {
     const token = localStorage.getItem('kht_token');
     const headers = { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' };
     
+    // 🛡️ THE FIX: Sending both schema formats simultaneously so neither database rejects it!
     const payload = {
       name: `${foundMember.firstName} ${foundMember.lastName}`,
+      member_name: `${foundMember.firstName} ${foundMember.lastName}`,
       member_id: foundMember.displayId,
       event: dynamicEventName,
+      event_type: dynamicEventName,
       date: new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
       raw_time: Date.now(),
@@ -93,7 +92,7 @@ function CheckInUI() {
          setStep(4);
       } else {
          const err = await res.json();
-         alert(`Database Response: ${err.detail}`);
+         alert(`Database Error: ${err.detail ? JSON.stringify(err.detail) : 'Rejected'}`);
       }
     } catch(e) {
       alert("Server connection failed.");
@@ -109,7 +108,6 @@ function CheckInUI() {
     const token = localStorage.getItem('kht_token');
     const headers = { 'Content-Type': 'application/json', 'Authorization': token ? `Bearer ${token}` : '' };
 
-    // 1. Post to Souls Database (Awaiting Pending Approval)
     const soulPayload = {
       first_name: form.get("firstName"),
       last_name: form.get("lastName"),
@@ -119,7 +117,7 @@ function CheckInUI() {
       phone: phoneInput,
       sponsor: isEaglesArena ? "Eagle's Kiosk" : "Smart Check-In Kiosk",
       date: new Date().toISOString().split('T')[0],
-      status: "Pending", // Forces blinking CMS alert
+      status: "Pending", 
       attendance_count: 1
     };
 
@@ -130,11 +128,15 @@ function CheckInUI() {
          soulData = await soulRes.json();
       }
 
-      // 2. Post Attendance to Raw Logs
+      const fullName = `${form.get("firstName")} ${form.get("lastName")}`;
+      const newId = soulData ? `SOUL-${String(soulData.id).substring(0,4)}` : "VISITOR-NEW";
+
       const attPayload = {
-        name: `${form.get("firstName")} ${form.get("lastName")}`,
-        member_id: soulData ? `SOUL-${String(soulData.id).substring(0,4)}` : "VISITOR-NEW",
+        name: fullName,
+        member_name: fullName,
+        member_id: newId,
         event: dynamicEventName,
+        event_type: dynamicEventName,
         date: new Date().toISOString().split('T')[0],
         time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
         raw_time: Date.now(),
@@ -146,7 +148,14 @@ function CheckInUI() {
         ? 'https://kht-backend.onrender.com/api/v1/eagles/attendance'
         : 'https://kht-backend.onrender.com/api/v1/attendance';
         
-      await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(attPayload) });
+      const attRes = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(attPayload) });
+      
+      if (!attRes.ok) {
+         const err = await attRes.json();
+         alert(`Database Error: ${err.detail ? JSON.stringify(err.detail) : 'Rejected'}`);
+         setIsProcessing(false);
+         return;
+      }
       
       setFoundMember({ firstName: form.get("firstName"), lastName: form.get("lastName") });
       setStep(4);
@@ -160,7 +169,6 @@ function CheckInUI() {
   return (
     <div className={`min-h-screen ${bgContainer} flex flex-col items-center justify-center p-4 font-sans relative overflow-hidden transition-colors`}>
       
-      {/* Background Decor */}
       <div className="absolute top-0 left-0 w-full h-full overflow-hidden opacity-10 pointer-events-none">
         <div className="absolute -top-24 -right-24 w-96 h-96 bg-white rounded-full blur-3xl"></div>
         <div className="absolute bottom-0 left-0 w-full h-1/2 bg-gradient-to-t from-black to-transparent"></div>
@@ -168,18 +176,20 @@ function CheckInUI() {
 
       <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden z-10 animate-fade-in relative">
         
-        {/* Header */}
+        {/* 🛡️ THE FIX: UI Headers updated to Perez Chapel and Kingdom Hill Temple */}
         <div className={`${themeClass} p-6 text-center text-white`}>
-          <h1 className="text-2xl font-bold tracking-wider">{isEaglesArena ? "Eagle's Arena" : "Kingdom Hill"}</h1>
-          <p className="text-white/80 text-xs uppercase tracking-widest mt-1">Smart Check-In Portal</p>
+          <p className="text-white/80 text-[9px] uppercase tracking-widest mb-1 font-bold">Perez Chapel International</p>
+          <h1 className="text-2xl font-bold tracking-wider">{isEaglesArena ? "Eagle's Arena" : "Kingdom Hill Temple"}</h1>
+          <p className="text-white/80 text-[10px] uppercase tracking-widest mt-1">Smart Check-In Portal</p>
         </div>
 
         <div className="p-6 md:p-8">
           
-          {/* STEP 1: SMART SEARCH */}
           {step === 1 && (
             <form onSubmit={handleSearch} className="space-y-6 text-center">
-              <div className="text-4xl mb-4">📱</div>
+              {/* 🛡️ THE FIX: Replaced phone emoji with your church logo */}
+              <img src="/pcikhtobuasi.png" alt="Church Logo" className="h-16 w-16 mx-auto mb-4 object-contain" />
+              
               <h2 className="text-xl font-bold text-slate-800">Welcome to Church!</h2>
               <p className="text-sm text-slate-500">Please enter your phone number to check in.</p>
               
@@ -200,7 +210,6 @@ function CheckInUI() {
             </form>
           )}
 
-          {/* STEP 2: KNOWN MEMBER FOUND */}
           {step === 2 && foundMember && (
             <div className="text-center space-y-6 animate-slide-in-right">
               <div className={`mx-auto h-20 w-20 rounded-full bg-slate-100 flex items-center justify-center text-3xl font-bold ${textClass} border-4 border-white shadow-lg`}>
@@ -222,7 +231,6 @@ function CheckInUI() {
             </div>
           )}
 
-          {/* STEP 3: FIRST-TIME VISITOR FORM */}
           {step === 3 && (
             <form onSubmit={handleNewVisitorSubmit} className="space-y-4 animate-slide-in-right">
               <div className="text-center mb-6">
@@ -264,7 +272,6 @@ function CheckInUI() {
             </form>
           )}
 
-          {/* STEP 4: SUCCESS MESSAGE */}
           {step === 4 && (
             <div className="text-center space-y-6 py-4 animate-fade-in">
               <div className="mx-auto h-24 w-24 rounded-full bg-emerald-100 flex items-center justify-center text-5xl border-4 border-white shadow-lg text-emerald-500">
