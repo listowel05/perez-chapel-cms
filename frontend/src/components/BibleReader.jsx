@@ -16,12 +16,19 @@ export default function BibleReader() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   
-  // Decreased default font size for a cleaner look
   const [fontSize, setFontSize] = useState(15);
   const [expandedTestament, setExpandedTestament] = useState("Old Testament");
 
-  // Reference to auto-scroll on mobile
+  // 🛡️ THE FIX: Public view detection state
+  const [isPublicView, setIsPublicView] = useState(false);
+
   const readerRef = useRef(null);
+  
+  useEffect(() => {
+    // 🛡️ Detect if the user is public by checking for the admin token
+    const token = localStorage.getItem('kht_token');
+    if (!token) setIsPublicView(true);
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -105,7 +112,6 @@ export default function BibleReader() {
       const data = await response.json();
       setChapterData(data);
       
-      // The Auto-Scroll Engine for Mobile
       if (window.innerWidth < 1024 && readerRef.current) {
          setTimeout(() => {
             readerRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -139,7 +145,6 @@ export default function BibleReader() {
   const verses = chapterData?.chapter?.content?.filter((item) => item.type === "verse") || [];
   const translationName = translations.find((item) => item.id === translation)?.englishName || translation;
 
-  // --- 🧠 AI PIPELINE: The Omniscient Bible Hook ---
   const aiContext = {
     pageTitle: "Digital Bible Reader",
     currentTranslation: translationName,
@@ -202,18 +207,38 @@ export default function BibleReader() {
 
   return (
     <div className="flex min-h-screen bg-slate-50 relative font-sans text-slate-800">
-      <Sidebar />
+      
+      {/* 🛡️ THE FIX: Completely hides the Admin Sidebar from the public view */}
+      {!isPublicView && <Sidebar />}
 
-      <div className="flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-4 h-screen overflow-y-auto flex flex-col">
+      <div className={`flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-4 h-screen overflow-y-auto flex flex-col ${isPublicView ? 'max-w-6xl mx-auto' : ''}`}>
         
         {/* COMPACT CMS HEADER */}
         <div className="shrink-0 sticky top-0 z-40 bg-slate-50/90 backdrop-blur-md pb-3 border-b border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-end shadow-sm mb-4 gap-3">
-          <div>
-            <div className="flex items-center mb-0.5">
-              <span className="w-1.5 h-1.5 bg-indigo-600 mr-2 rounded-full"></span>
-              <p className="text-[8px] font-bold text-slate-500 uppercase tracking-[0.2em]">Scripture Reference Desk</p>
+          
+          {/* 🛡️ THE FIX: Re-brands the entire header strictly for the Public View */}
+          <div className="flex items-center space-x-3">
+            {isPublicView && (
+               <img src="/pcikhtobuasi.png" alt="Church Logo" className="h-10 w-10 object-contain hidden md:block" />
+            )}
+            <div>
+              {isPublicView ? (
+                <>
+                  <h1 className="text-xl font-bold text-slate-800 leading-tight">PCI Kingdom Hill Temple Obuasi</h1>
+                  <p className="text-[10px] text-indigo-600 uppercase tracking-widest mt-0.5 font-bold">
+                    GLOBAL BIBLE READER
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center mb-0.5">
+                    <span className="w-1.5 h-1.5 bg-indigo-600 mr-2 rounded-full"></span>
+                    <p className="text-[8px] font-bold text-slate-500 uppercase tracking-[0.2em]">Scripture Reference Desk</p>
+                  </div>
+                  <h1 className="text-xl font-black text-slate-900 tracking-tight">The Holy Bible</h1>
+                </>
+              )}
             </div>
-            <h1 className="text-xl font-black text-slate-900 tracking-tight">The Holy Bible</h1>
           </div>
           
           <div className="w-full md:w-auto">
@@ -363,7 +388,8 @@ export default function BibleReader() {
         </div>
       </div>
 
-      <FloatingAI pageKey="bible-reader" aiContext={aiContext} />
+      {/* 🛡️ THE FIX: Hides the Admin Assistant AI from the public view */}
+      {!isPublicView && <FloatingAI pageKey="bible-reader" aiContext={aiContext} />}
     </div>
   );
 }

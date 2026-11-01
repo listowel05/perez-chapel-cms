@@ -1,4 +1,4 @@
-// Force Vercel Update 5
+// Force Vercel Update 6
 import { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
@@ -20,7 +20,7 @@ import DemoBanner from './components/DemoBanner';
 import PublicRegistration from './pages/PublicRegistration';
 import PublicProfile from './pages/PublicProfile';
 import PublicPrayerRequest from './pages/PublicPrayerRequest';
-import PublicGiving from './pages/PublicGiving'; // 🛡️ NEW IMPORT
+import PublicGiving from './pages/PublicGiving';
 
 // --- THE SECURITY BOUNCER ---
 const getTokenPayload = (token) => {
@@ -154,9 +154,10 @@ function App() {
         <Route path="/attendance/eagles-arena" element={<CheckInUI />} />
         <Route path="/prayer-furnace" element={<PrayerTracker />} />
         <Route path="/prayer-request" element={<PublicPrayerRequest />} />
-        
-        {/* 🛡️ THE FIX: Giving routed to the Public Drop-box UI */}
         <Route path="/give" element={<PublicGiving />} />
+        
+        {/* 🛡️ THE FIX: Bible Reader is now a Public Route! */}
+        <Route path="/bible" element={<BibleReader />} />
         
         {/* --- PROTECTED ROUTES --- */}
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
@@ -169,7 +170,6 @@ function App() {
         <Route path="/analytics" element={<ProtectedRoute permKey="viewAnalytics"><GrowthAnalytics /></ProtectedRoute>} />
         <Route path="/settings" element={<ProtectedRoute permKey="manageRoles"><RolesAndSettings /></ProtectedRoute>} />
         <Route path="/changes" element={<ProtectedRoute permKey="viewTracker"><ChangeTracker /></ProtectedRoute>} />
-        <Route path="/bible" element={<ProtectedRoute permKey="viewBible"><BibleReader /></ProtectedRoute>} />
       </Routes>
     </Router>
   );

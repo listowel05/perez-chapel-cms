@@ -69,7 +69,11 @@ function PrayerTracker() {
 
   const fetchData = async () => {
     const token = localStorage.getItem('kht_token');
-    const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+    if (!token) {
+        setIsLoading(false);
+        return; // 🛡️ THE FIX: Public users do not fetch or download the secure database
+    }
+    const headers = { 'Authorization': `Bearer ${token}` };
 
     try {
       const prayerRes = await fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers });
@@ -141,7 +145,8 @@ function PrayerTracker() {
     return cleaned;
   };
 
-  const handleVerify = (e) => {
+  // 🛡️ THE FIX: Verify phone via public drop-box for public users without needing the database
+  const handleVerify = async (e) => {
     e.preventDefault();
     setVerificationError('');
     
@@ -151,16 +156,23 @@ function PrayerTracker() {
       return;
     }
 
-    const found = allMembers.find(m => {
-      const dbPhone = normalizePhone(m.phone);
-      const dbWhatsapp = normalizePhone(m.whatsapp);
-      return dbPhone.includes(searchPhone) || dbWhatsapp.includes(searchPhone);
-    });
-
-    if (found) {
-      setVerifiedMember(found);
-    } else {
-      setVerificationError("Number not found in database. You must register in the directory first.");
+    setIsLoading(true);
+    try {
+        const res = await fetch(`https://kht-backend.onrender.com/api/v1/public/verify-phone/${searchPhone}`);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.found) {
+                setVerifiedMember(data);
+            } else {
+                setVerificationError("Number not found in directory. Please register first.");
+            }
+        } else {
+            setVerificationError("Server error verifying identity.");
+        }
+    } catch (err) {
+        setVerificationError("Verification failed. Server offline.");
+    } finally {
+        setIsLoading(false);
     }
   };
 
@@ -190,18 +202,19 @@ function PrayerTracker() {
     };
 
     const token = localStorage.getItem('kht_token');
+    
+    // Fallback headers (no token required if dropping into public box - assumed handled in backend)
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
 
     try {
       const response = await fetch('https://kht-backend.onrender.com/api/v1/prayer', {
          method: 'POST', 
-         headers: { 
-           'Content-Type': 'application/json',
-           'Authorization': token ? `Bearer ${token}` : ''
-         }, 
+         headers: headers, 
          body: JSON.stringify(payload)
       });
       if (response.ok) {
-         fetchData();
+         if (!isPublicView) fetchData();
       } else {
          alert("Failed to save prayer session to database.");
       }
@@ -492,136 +505,142 @@ function PrayerTracker() {
           </div>
         </div>
 
-        <div className="mb-6">
-           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top 5 Prayer Warriors (All-Time)</h3>
-           <div className="flex overflow-x-auto md:grid md:grid-cols-5 gap-3 pb-2 md:pb-0 snap-x">
-              {isLoading ? (
-                <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs font-bold uppercase tracking-widest">
-                   <span className="animate-pulse">Loading Live Rankings...</span>
-                </div>
-              ) : leaderboard.map((warrior, idx) => {
-                 let medal = "";
-                 let badgeColor = "bg-white border-slate-200 text-slate-800";
-                 let title = "Prayer Warrior";
-                 
-                 if (idx === 0) { medal = "🥇"; badgeColor = "bg-gradient-to-br from-yellow-100 to-yellow-300 border-yellow-400 text-yellow-900"; title = "Elite Warrior"; }
-                 if (idx === 1) { medal = "🥈"; badgeColor = "bg-slate-100 border-slate-300 text-slate-800"; title = "Vanguard"; }
-                 if (idx === 2) { medal = "🥉"; badgeColor = "bg-orange-50 border-orange-200 text-orange-900"; title = "Intercessor"; }
+        {/* 🛡️ THE FIX: Only Admins can see the Leaderboard and Ledger! */}
+        {!isPublicView && (
+          <div className="mb-6">
+             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top 5 Prayer Warriors (All-Time)</h3>
+             <div className="flex overflow-x-auto md:grid md:grid-cols-5 gap-3 pb-2 md:pb-0 snap-x">
+                {isLoading ? (
+                  <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs font-bold uppercase tracking-widest">
+                     <span className="animate-pulse">Loading Live Rankings...</span>
+                  </div>
+                ) : leaderboard.map((warrior, idx) => {
+                   let medal = "";
+                   let badgeColor = "bg-white border-slate-200 text-slate-800";
+                   let title = "Prayer Warrior";
+                   
+                   if (idx === 0) { medal = "🥇"; badgeColor = "bg-gradient-to-br from-yellow-100 to-yellow-300 border-yellow-400 text-yellow-900"; title = "Elite Warrior"; }
+                   if (idx === 1) { medal = "🥈"; badgeColor = "bg-slate-100 border-slate-300 text-slate-800"; title = "Vanguard"; }
+                   if (idx === 2) { medal = "🥉"; badgeColor = "bg-orange-50 border-orange-200 text-orange-900"; title = "Intercessor"; }
 
-                 return (
-                    <div key={warrior.name} className={`p-3 rounded-lg border shadow-sm flex flex-col items-center text-center min-w-[120px] md:min-w-0 snap-center ${badgeColor}`}>
-                       <div className="text-2xl mb-1">{medal}</div>
-                       <div className="text-[10px] font-black uppercase tracking-wider leading-tight mb-1">{warrior.name}</div>
-                       <div className="text-[8px] opacity-70 uppercase tracking-widest mb-2 font-bold">{title}</div>
-                       <div className="bg-white/50 w-full py-1 rounded text-[11px] font-mono font-bold border border-white/50">
-                          {formatSecondsToReadable(warrior.totalSeconds)}
-                       </div>
-                    </div>
-                 );
-              })}
-              {!isLoading && leaderboard.length === 0 && (
-                 <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs">
-                    No prayer records logged yet to calculate ranks.
+                   return (
+                      <div key={warrior.name} className={`p-3 rounded-lg border shadow-sm flex flex-col items-center text-center min-w-[120px] md:min-w-0 snap-center ${badgeColor}`}>
+                         <div className="text-2xl mb-1">{medal}</div>
+                         <div className="text-[10px] font-black uppercase tracking-wider leading-tight mb-1">{warrior.name}</div>
+                         <div className="text-[8px] opacity-70 uppercase tracking-widest mb-2 font-bold">{title}</div>
+                         <div className="bg-white/50 w-full py-1 rounded text-[11px] font-mono font-bold border border-white/50">
+                            {formatSecondsToReadable(warrior.totalSeconds)}
+                         </div>
+                      </div>
+                   );
+                })}
+                {!isLoading && leaderboard.length === 0 && (
+                   <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs">
+                      No prayer records logged yet to calculate ranks.
+                   </div>
+                )}
+             </div>
+          </div>
+        )}
+
+        {/* 🛡️ THE FIX: Only Admins can see the Sensitive Ledger! */}
+        {!isPublicView && (
+          <div>
+            <div className="mb-3 flex flex-col md:flex-row md:justify-between items-start md:items-end gap-3 md:gap-0">
+              <div>
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Spiritual Ledger</h3>
+                <p className="text-[9px] text-slate-500 mt-0.5">Historical records of corporate and personal prayer investments.</p>
+              </div>
+              
+              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                 <div className="flex items-center bg-white border border-slate-300 rounded p-1 shadow-sm flex-1 md:flex-initial">
+                    <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest px-1 md:px-2 hidden md:inline">From:</span>
+                    <input type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} className="bg-transparent text-[9px] outline-none text-slate-700 cursor-pointer w-full md:w-auto" />
                  </div>
-              )}
-           </div>
-        </div>
-
-        <div>
-          <div className="mb-3 flex flex-col md:flex-row md:justify-between items-start md:items-end gap-3 md:gap-0">
-            <div>
-              <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Spiritual Ledger</h3>
-              <p className="text-[9px] text-slate-500 mt-0.5">Historical records of corporate and personal prayer investments.</p>
+                 <div className="flex items-center bg-white border border-slate-300 rounded p-1 shadow-sm flex-1 md:flex-initial">
+                    <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest px-1 md:px-2 hidden md:inline">To:</span>
+                    <input type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} className="bg-transparent text-[9px] outline-none text-slate-700 cursor-pointer w-full md:w-auto" />
+                 </div>
+                 <div className="flex items-center bg-white border border-slate-300 rounded p-1 shadow-sm w-full md:w-auto">
+                    <span className="text-[10px] font-bold text-slate-400 px-2">🔍</span>
+                    <input type="text" placeholder="Search name or phone..." value={ledgerSearch} onChange={(e) => setLedgerSearch(e.target.value)} className="bg-transparent text-[10px] md:text-[9px] outline-none text-slate-700 w-full md:w-36 py-0.5 md:py-0" />
+                 </div>
+                 {(filterStartDate || filterEndDate || ledgerSearch) && (
+                    <button onClick={() => {setFilterStartDate(''); setFilterEndDate(''); setLedgerSearch('');}} className="px-3 md:px-2 py-1.5 md:py-1 bg-red-50 text-red-600 font-bold text-[9px] uppercase tracking-wider rounded hover:bg-red-100 transition shadow-sm border border-red-200 w-full md:w-auto">Clear</button>
+                 )}
+              </div>
             </div>
             
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-               <div className="flex items-center bg-white border border-slate-300 rounded p-1 shadow-sm flex-1 md:flex-initial">
-                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest px-1 md:px-2 hidden md:inline">From:</span>
-                  <input type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} className="bg-transparent text-[9px] outline-none text-slate-700 cursor-pointer w-full md:w-auto" />
+            {ledgerSearch && filteredLogs.length > 0 && (
+               <div className="mb-4 p-3 bg-indigo-50 border border-indigo-200 rounded-lg flex items-center justify-between shadow-sm animate-fade-in">
+                  <div>
+                     <p className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">Search Summary</p>
+                     <h4 className="text-xs font-bold text-indigo-800 mt-0.5">Showing logs for: <span className="text-indigo-600">"{resolvedSearchName}"</span></h4>
+                  </div>
+                  <div className="text-right">
+                     <p className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">Total Time Prayed (Filtered)</p>
+                     <h4 className="text-lg font-black text-indigo-700">{formatSecondsToReadable(totalFilteredSeconds)}</h4>
+                  </div>
                </div>
-               <div className="flex items-center bg-white border border-slate-300 rounded p-1 shadow-sm flex-1 md:flex-initial">
-                  <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest px-1 md:px-2 hidden md:inline">To:</span>
-                  <input type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} className="bg-transparent text-[9px] outline-none text-slate-700 cursor-pointer w-full md:w-auto" />
-               </div>
-               <div className="flex items-center bg-white border border-slate-300 rounded p-1 shadow-sm w-full md:w-auto">
-                  <span className="text-[10px] font-bold text-slate-400 px-2">🔍</span>
-                  <input type="text" placeholder="Search name or phone..." value={ledgerSearch} onChange={(e) => setLedgerSearch(e.target.value)} className="bg-transparent text-[10px] md:text-[9px] outline-none text-slate-700 w-full md:w-36 py-0.5 md:py-0" />
-               </div>
-               {(filterStartDate || filterEndDate || ledgerSearch) && (
-                  <button onClick={() => {setFilterStartDate(''); setFilterEndDate(''); setLedgerSearch('');}} className="px-3 md:px-2 py-1.5 md:py-1 bg-red-50 text-red-600 font-bold text-[9px] uppercase tracking-wider rounded hover:bg-red-100 transition shadow-sm border border-red-200 w-full md:w-auto">Clear</button>
-               )}
+            )}
+
+            <div className="bg-white rounded shadow-sm border border-slate-200 overflow-x-auto md:overflow-hidden">
+              <table className="w-full text-left border-collapse min-w-[640px] md:min-w-0">
+                <thead>
+                  <tr className="bg-slate-900 text-white text-[9px] uppercase tracking-widest">
+                    <th className="p-2.5 font-bold border-r border-slate-700">Member / Staff</th>
+                    <th className="p-2.5 font-bold border-r border-slate-700">Date</th>
+                    <th className="p-2.5 font-bold border-r border-slate-700">Time Span</th>
+                    <th className="p-2.5 font-bold text-center border-r border-slate-700">Duration</th>
+                    <th className="p-2.5 font-bold text-center border-r border-slate-700">Spiritual Intensity</th>
+                    <th className="p-2.5 font-bold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="text-[11px] divide-y divide-slate-100">
+                  {isLoading ? (
+                    <tr><td colSpan="6" className="p-12 text-center text-slate-500 text-xs font-bold uppercase tracking-widest"><span className="animate-pulse">Loading Live Database Logs...</span></td></tr>
+                  ) : filteredLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50 transition-colors group">
+                      <td className="p-2.5 border-r border-slate-100">
+                        <div className="font-bold text-slate-800">{log.staff}</div>
+                        <div className="text-[9px] text-slate-500 uppercase tracking-wider mt-0.5">{log.role}</div>
+                      </td>
+                      <td className="p-2.5 font-medium text-slate-600 border-r border-slate-100">{log.date}</td>
+                      <td className="p-2.5 font-medium text-slate-600 border-r border-slate-100">{log.startTime} - {log.endTime}</td>
+                      <td className="p-2.5 text-center border-r border-slate-100 bg-slate-50/50">
+                        <span className="font-bold text-indigo-700 text-sm">{log.duration}</span>
+                      </td>
+                      <td className="p-2.5 text-center border-r border-slate-100">
+                        <span className={`px-2 py-0.5 rounded border text-[8px] font-bold uppercase tracking-widest shadow-sm ${
+                          log.intensity.includes('Furnace') ? 'bg-black text-red-500 border-red-500' :
+                          log.intensity.includes('Blazing') ? 'bg-orange-100 text-orange-700 border-orange-200' :
+                          log.intensity.includes('Burning') ? 'bg-amber-100 text-amber-700 border-amber-200' :
+                          'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}>
+                          {log.intensity}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-right">
+                        {userPermissions.canDelete && (
+                          <button onClick={() => handleDelete(log.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors opacity-0 group-hover:opacity-100">
+                            Delete
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!isLoading && filteredLogs.length === 0 && (
+                    <tr><td colSpan="6" className="p-6 text-center text-slate-500 text-xs">No records found for these filters.</td></tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
-          
-          {ledgerSearch && filteredLogs.length > 0 && (
-             <div className="mb-4 p-3 bg-indigo-50 border border-indigo-200 rounded-lg flex items-center justify-between shadow-sm animate-fade-in">
-                <div>
-                   <p className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">Search Summary</p>
-                   <h4 className="text-xs font-bold text-indigo-800 mt-0.5">Showing logs for: <span className="text-indigo-600">"{resolvedSearchName}"</span></h4>
-                </div>
-                <div className="text-right">
-                   <p className="text-[9px] font-bold text-indigo-400 uppercase tracking-widest">Total Time Prayed (Filtered)</p>
-                   <h4 className="text-lg font-black text-indigo-700">{formatSecondsToReadable(totalFilteredSeconds)}</h4>
-                </div>
-             </div>
-          )}
-
-          <div className="bg-white rounded shadow-sm border border-slate-200 overflow-x-auto md:overflow-hidden">
-            <table className="w-full text-left border-collapse min-w-[640px] md:min-w-0">
-              <thead>
-                <tr className="bg-slate-900 text-white text-[9px] uppercase tracking-widest">
-                  <th className="p-2.5 font-bold border-r border-slate-700">Member / Staff</th>
-                  <th className="p-2.5 font-bold border-r border-slate-700">Date</th>
-                  <th className="p-2.5 font-bold border-r border-slate-700">Time Span</th>
-                  <th className="p-2.5 font-bold text-center border-r border-slate-700">Duration</th>
-                  <th className="p-2.5 font-bold text-center border-r border-slate-700">Spiritual Intensity</th>
-                  <th className="p-2.5 font-bold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="text-[11px] divide-y divide-slate-100">
-                {isLoading ? (
-                  <tr><td colSpan="6" className="p-12 text-center text-slate-500 text-xs font-bold uppercase tracking-widest"><span className="animate-pulse">Loading Live Database Logs...</span></td></tr>
-                ) : filteredLogs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50 transition-colors group">
-                    <td className="p-2.5 border-r border-slate-100">
-                      <div className="font-bold text-slate-800">{log.staff}</div>
-                      <div className="text-[9px] text-slate-500 uppercase tracking-wider mt-0.5">{log.role}</div>
-                    </td>
-                    <td className="p-2.5 font-medium text-slate-600 border-r border-slate-100">{log.date}</td>
-                    <td className="p-2.5 font-medium text-slate-600 border-r border-slate-100">{log.startTime} - {log.endTime}</td>
-                    <td className="p-2.5 text-center border-r border-slate-100 bg-slate-50/50">
-                      <span className="font-bold text-indigo-700 text-sm">{log.duration}</span>
-                    </td>
-                    <td className="p-2.5 text-center border-r border-slate-100">
-                      <span className={`px-2 py-0.5 rounded border text-[8px] font-bold uppercase tracking-widest shadow-sm ${
-                        log.intensity.includes('Furnace') ? 'bg-black text-red-500 border-red-500' :
-                        log.intensity.includes('Blazing') ? 'bg-orange-100 text-orange-700 border-orange-200' :
-                        log.intensity.includes('Burning') ? 'bg-amber-100 text-amber-700 border-amber-200' :
-                        'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}>
-                        {log.intensity}
-                      </span>
-                    </td>
-                    <td className="p-2.5 text-right">
-                      {userPermissions.canDelete && (
-                        <button onClick={() => handleDelete(log.id)} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors opacity-0 group-hover:opacity-100">
-                          Delete
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!isLoading && filteredLogs.length === 0 && (
-                  <tr><td colSpan="6" className="p-6 text-center text-slate-500 text-xs">No records found for these filters.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        )}
 
       </div>
 
-      <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />
+      {!isPublicView && <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />}
       
       {showPrayerRequestsModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
@@ -721,7 +740,6 @@ function PrayerTracker() {
         </div>
       )}
 
-      {/* --- SHARE TIMER LINK MODAL --- */}
       {(showShareModal && (userPermissions.canShareQR || isPublicView)) && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
@@ -747,7 +765,6 @@ function PrayerTracker() {
         </div>
       )}
 
-      {/* --- QR CODE KIOSK MODAL --- */}
       {(showQRModal && (userPermissions.canShareQR || isPublicView)) && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border-4 border-indigo-600 animate-slide-in-right flex flex-col max-h-[90vh]">
