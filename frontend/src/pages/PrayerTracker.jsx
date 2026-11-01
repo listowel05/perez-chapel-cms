@@ -40,7 +40,7 @@ function PrayerTracker() {
   const [filterEndDate, setFilterEndDate] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
 
-  // 🛡️ THE FIX: Synchronous State Initialization totally bypasses the split-second render trap!
+  // 🛡️ Synchronous State Initialization totally bypasses the split-second render trap!
   const [isPublicView, setIsPublicView] = useState(() => !localStorage.getItem('kht_token'));
   
   const [userPermissions, setUserPermissions] = useState(() => {
@@ -61,14 +61,28 @@ function PrayerTracker() {
   const quoteTimerRef = useRef(null);
 
   const [prayerLogs, setPrayerLogs] = useState([]);
+  const [publicLeaderboard, setPublicLeaderboard] = useState([]); // 🛡️ NEW: Secure Public State
   const [isLoading, setIsLoading] = useState(true);
 
   const fetchData = async () => {
     const token = localStorage.getItem('kht_token');
+    
+    // 🛡️ THE FIX: Public users NEVER hit the main prayer database. They only ping the secure Top 10 endpoint!
     if (!token) {
-        setIsLoading(false);
+        try {
+           const res = await fetch('https://kht-backend.onrender.com/api/v1/prayer/leaderboard');
+           if (res.ok) {
+              const data = await res.json();
+              setPublicLeaderboard(data);
+           }
+        } catch (e) {
+           console.error("Failed to fetch public leaderboard");
+        } finally {
+           setIsLoading(false);
+        }
         return; 
     }
+    
     const headers = { 'Authorization': `Bearer ${token}` };
 
     try {
@@ -208,7 +222,7 @@ function PrayerTracker() {
          body: JSON.stringify(payload)
       });
       if (response.ok) {
-         if (!isPublicView) fetchData();
+         fetchData(); // Will refresh public leaderboard or private logs accordingly!
       } else {
          alert("Failed to save prayer session to database.");
       }
@@ -307,12 +321,16 @@ function PrayerTracker() {
     return `${s}s`;
   };
 
-  const warriorStats = {};
+  // 🛡️ ADMIN ONLY: Calculates internal leaderboard from the massive downloaded database
+  const adminWarriorStats = {};
   shiftLogs.forEach(log => {
-     if (!warriorStats[log.staff]) warriorStats[log.staff] = { name: log.staff, totalSeconds: 0 };
-     warriorStats[log.staff].totalSeconds += parseDurationToSeconds(log.duration);
+     if (!adminWarriorStats[log.staff]) adminWarriorStats[log.staff] = { name: log.staff, totalSeconds: 0 };
+     adminWarriorStats[log.staff].totalSeconds += parseDurationToSeconds(log.duration);
   });
-  const leaderboard = Object.values(warriorStats).sort((a,b) => b.totalSeconds - a.totalSeconds).slice(0, 5);
+  const adminLeaderboard = Object.values(adminWarriorStats).sort((a,b) => b.totalSeconds - a.totalSeconds).slice(0, 10);
+
+  // 🛡️ SECURE SWITCH: Chooses between the backend's safe Top 10 or the Admin's internal calculation
+  const displayLeaderboard = isPublicView ? publicLeaderboard : adminLeaderboard;
 
   const searchPhoneStr = normalizePhone(ledgerSearch);
   const isSearchingPhone = searchPhoneStr.length > 2;
@@ -356,7 +374,7 @@ function PrayerTracker() {
       isPrayingNow: isPraying
     },
     filters: { filterStartDate, filterEndDate, ledgerSearch },
-    leaderboard: leaderboard.map(l => ({ name: l.name, timeLogged: formatSecondsToReadable(l.totalSeconds) })),
+    leaderboard: adminLeaderboard.map(l => ({ name: l.name, timeLogged: formatSecondsToReadable(l.totalSeconds) })),
     recentLogs: [...filteredLogs].slice(0, 100).map(l => ({ name: l.staff, role: l.role, date: l.date, duration: l.duration, intensity: l.intensity }))
   };
 
@@ -495,15 +513,15 @@ function PrayerTracker() {
           </div>
         </div>
 
-        {/* 🛡️ VISIBLE TO PUBLIC: The Leaderboard drives engagement and healthy competition! */}
+        {/* 🛡️ VISIBLE TO PUBLIC: Secure Top 10 Leaderboard fetched directly from the new safe endpoint! */}
         <div className="mb-6">
-           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top 5 Prayer Warriors (All-Time)</h3>
+           <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top Prayer Warriors (All-Time)</h3>
            <div className="flex overflow-x-auto md:grid md:grid-cols-5 gap-3 pb-2 md:pb-0 snap-x">
               {isLoading ? (
                 <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs font-bold uppercase tracking-widest">
                    <span className="animate-pulse">Loading Live Rankings...</span>
                 </div>
-              ) : leaderboard.map((warrior, idx) => {
+              ) : displayLeaderboard.map((warrior, idx) => {
                  let medal = "";
                  let badgeColor = "bg-white border-slate-200 text-slate-800";
                  let title = "Prayer Warrior";
@@ -523,7 +541,7 @@ function PrayerTracker() {
                     </div>
                  );
               })}
-              {!isLoading && leaderboard.length === 0 && (
+              {!isLoading && displayLeaderboard.length === 0 && (
                  <div className="w-full col-span-5 p-6 bg-slate-50 border border-slate-200 rounded text-center text-slate-500 text-xs">
                     No prayer records logged yet to calculate ranks.
                  </div>

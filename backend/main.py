@@ -763,7 +763,7 @@ def get_closed_sessions(db: Session = Depends(get_db), token: dict = Depends(ver
 # --- FINANCIAL LEDGER API ROUTES ---
 # ==========================================
 
-# 🔓 THE FIX: UNLOCKED Log Transaction (Public Kiosk Drop-box for Giving)
+# 🔓 UNLOCKED: Log Transaction (Public Kiosk Drop-box for Giving)
 @app.post("/api/v1/finances", response_model=schemas.TransactionResponse)
 def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db)):
     existing = db.query(models.Transaction).filter(models.Transaction.id == txn.id).first()
@@ -811,6 +811,35 @@ def delete_transaction(txn_id: str, db: Session = Depends(get_db), token: dict =
 # ==========================================
 # --- PRAYER FURNACE API ROUTES ---
 # ==========================================
+
+# 🔓 UNLOCKED: Secure Public Leaderboard (Top 10)
+@app.get("/api/v1/prayer/leaderboard")
+def get_prayer_leaderboard(db: Session = Depends(get_db)):
+    """Calculates the Top 10 prayer warriors securely on the server to prevent leaking sensitive prayer requests."""
+    def parse_duration_to_seconds(dur_str):
+        if not dur_str: return 0
+        total_secs = 0
+        h_match = re.search(r'(\d+)h', dur_str)
+        m_match = re.search(r'(\d+)m', dur_str)
+        s_match = re.search(r'(\d+)s', dur_str)
+        if h_match: total_secs += int(h_match.group(1)) * 3600
+        if m_match: total_secs += int(m_match.group(1)) * 60
+        if s_match: total_secs += int(s_match.group(1))
+        return total_secs
+        
+    logs = db.query(models.PrayerLog).filter(
+        models.PrayerLog.tenant_id == 1,
+        models.PrayerLog.intensity != "Eagle Request"  # Exclude private requests
+    ).all()
+    
+    warrior_stats = {}
+    for log in logs:
+        if log.staff not in warrior_stats:
+            warrior_stats[log.staff] = {"name": log.staff, "totalSeconds": 0}
+        warrior_stats[log.staff]["totalSeconds"] += parse_duration_to_seconds(log.duration)
+        
+    leaderboard = sorted(warrior_stats.values(), key=lambda x: x["totalSeconds"], reverse=True)[:10]
+    return leaderboard
 
 # 🔓 UNLOCKED: Public Drop-box for prayer submissions via QR Link
 @app.post("/api/v1/prayer", response_model=schemas.PrayerResponse)
