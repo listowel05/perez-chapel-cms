@@ -3,6 +3,16 @@ import Sidebar from '../components/Sidebar';
 import FloatingAI from '../components/FloatingAI';
 import AnalyticsChart from '../components/AnalyticsChart';
 
+const dashboardQuotes = [
+  '"Where there is no vision, the people perish." – Proverbs 29:18',
+  '"Write the vision and make it plain on tablets, that he may run who reads it." – Habakkuk 2:2',
+  '"I will build my church, and the gates of Hades will not overcome it." – Matthew 16:18',
+  '"Let all things be done decently and in order." – 1 Corinthians 14:40',
+  '"The Lord added to their number daily those who were being saved." – Acts 2:47',
+  '"Be completely humble and gentle; be patient, bearing with one another in love." – Ephesians 4:2',
+  '"Commit your work to the Lord, and your plans will be established." – Proverbs 16:3'
+];
+
 function Dashboard() {
   // --- REAL DATA STATES ---
   const [totalMembers, setTotalMembers] = useState(0);
@@ -21,6 +31,17 @@ function Dashboard() {
   // LIVE STATUS STATES
   const [liveStatus, setLiveStatus] = useState("No Services Currently Live");
   const [isAnyLive, setIsAnyLive] = useState(false);
+  
+  // UI STATES
+  const [quoteIndex, setQuoteIndex] = useState(0);
+
+  // Rotating Quotations Engine
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setQuoteIndex(prev => (prev + 1) % dashboardQuotes.length);
+    }, 10000); 
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     const physicalLive = localStorage.getItem('kht_kiosk_status') === 'online';
@@ -36,7 +57,6 @@ function Dashboard() {
   // --- 🔴 FASTAPI BACKEND AGGREGATION ENGINE ---
   useEffect(() => {
     const fetchDashboardData = async () => {
-      // --- 🛡️ THE FIX: JWT SECURED FETCH ---
       const token = localStorage.getItem('kht_token');
       const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
 
@@ -152,7 +172,6 @@ function Dashboard() {
           setTopService({ name: highestName, avg: highestAvg });
         }
 
-        // Sort by ID to mimic chronological timeline
         freshLogs.sort((a, b) => b.rawTime - a.rawTime);
         setRecentActivities(freshLogs.slice(0, 10));
 
@@ -192,22 +211,43 @@ function Dashboard() {
 
       <div className="flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto">
         
-        <div className="flex flex-col gap-3 md:gap-0 md:flex-row md:justify-between md:items-end mb-6 border-b border-slate-200 pb-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800 leading-tight">Executive Dashboard</h1>
-            <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-0.5">{isLoading ? "🔌 SYNCING GLOBAL METRICS..." : "Global Operations Command Center"}</p>
+        {/* --- PREMIUM BRANDED HEADER --- */}
+        <div className="flex flex-col gap-4 md:flex-row md:justify-between md:items-start mb-6 border-b border-slate-200 pb-5">
+          
+          <div className="flex items-center md:items-start space-x-4">
+            <div className="shrink-0 bg-white p-1 rounded-xl shadow-sm border border-slate-100 hidden sm:block">
+              <img src="/pcikhtobuasi.png" alt="Church Logo" className="w-12 h-12 md:w-14 md:h-14 object-contain rounded-lg" crossOrigin="anonymous" />
+            </div>
+            
+            <div>
+              <p className="text-[9px] md:text-[10px] text-indigo-600 font-bold uppercase tracking-[0.2em] mb-0.5">
+                Perez Chapel International • Kingdom Hill Temple - Obuasi
+              </p>
+              <h1 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight leading-tight">Executive Dashboard</h1>
+              
+              <div className="mt-1.5 h-4 flex items-center">
+                <p className="text-[10px] md:text-[11px] text-slate-500 font-medium italic animate-fade-in transition-opacity">
+                  {dashboardQuotes[quoteIndex]}
+                </p>
+              </div>
+            </div>
           </div>
-          <div className={`flex items-center space-x-2 self-start md:self-auto px-3 py-1.5 rounded shadow-sm border ${isAnyLive ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-slate-200'}`}>
-            <span className="flex h-2 w-2 mr-2">
-              <span className={`animate-ping absolute inline-flex h-2 w-2 rounded-full opacity-75 ${isAnyLive ? 'bg-emerald-400' : 'bg-slate-400'}`}></span>
-              <span className={`relative inline-flex rounded-full h-2 w-2 ${isAnyLive ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
-            </span>
-            <span className={`text-[9px] font-bold uppercase tracking-widest ${isAnyLive ? 'text-emerald-700' : 'text-slate-500'}`}>
-               {isAnyLive ? 'System Online' : 'Standby Mode'}
-            </span>
+          
+          <div className="flex flex-col items-start md:items-end mt-2 md:mt-0">
+            <div className={`flex items-center space-x-2 px-3 py-1.5 rounded shadow-sm border ${isAnyLive ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-100 border-slate-200'}`}>
+              <span className="flex h-2 w-2 relative">
+                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isAnyLive ? 'bg-emerald-400' : 'bg-slate-400'}`}></span>
+                <span className={`relative inline-flex rounded-full h-2 w-2 ${isAnyLive ? 'bg-emerald-500' : 'bg-slate-400'}`}></span>
+              </span>
+              <span className={`text-[9px] font-bold uppercase tracking-widest ${isAnyLive ? 'text-emerald-700' : 'text-slate-500'}`}>
+                 {isAnyLive ? 'System Online' : 'Standby Mode'}
+              </span>
+            </div>
           </div>
+          
         </div>
         
+        {/* --- GLOBAL METRICS CARDS --- */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-6">
           
           <div className="bg-white p-3 rounded-lg shadow-sm border border-slate-200 hover:shadow-md transition col-span-2 lg:col-span-1">
@@ -278,16 +318,15 @@ function Dashboard() {
 
         </div>
 
+        {/* --- MAIN DASHBOARD CONTENT --- */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
-          {/* Main Chart Area */}
           <div className="lg:col-span-2 bg-white p-3 md:p-5 rounded-xl shadow-sm border border-slate-200 min-h-[400px]">
             <h3 className="text-sm font-bold text-slate-800 mb-1">Growth Trends (6 Months)</h3>
             <p className="text-[9px] text-slate-500 uppercase tracking-widest font-bold mb-4">Comparing PCI-KHT Obuasi vs Eagle's Arena Network</p>
             <AnalyticsChart />
           </div>
 
-          {/* REAL-TIME OPERATIONS FEED */}
           <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col max-h-[500px]">
             
             <div className={`p-3 rounded-lg mb-4 border flex items-center shadow-sm ${isAnyLive ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-100 border-slate-200'}`}>
@@ -326,7 +365,32 @@ function Dashboard() {
                <p className="text-[8px] text-slate-400 font-bold uppercase tracking-widest">Feed filters automated absence logs & sensitive data</p>
             </div>
           </div>
+        </div>
 
+        {/* --- 🚀 SYSTEM UPGRADES & QUICK LINKS PANEL --- */}
+        <div className="mt-6 grid grid-cols-1">
+          <div className="bg-gradient-to-r from-slate-900 to-indigo-950 p-5 md:p-6 rounded-xl shadow-lg border border-slate-800 text-white flex flex-col md:flex-row items-center justify-between">
+             <div className="mb-4 md:mb-0 text-center md:text-left">
+                <h3 className="text-lg font-bold mb-1 flex items-center justify-center md:justify-start">
+                  <span className="mr-2 text-xl">🚀</span> KHT System Network (V2.5 Online)
+                </h3>
+                <p className="text-[9px] text-indigo-200 uppercase tracking-widest leading-relaxed max-w-xl">
+                   Active Systems: Live Sidebar Notifications • Secure Public Drop-Boxes • Magic-Link Profiles • Live Furnace Leaderboards
+                </p>
+             </div>
+             
+             <div className="flex flex-wrap items-center justify-center md:justify-end gap-2 w-full md:w-auto">
+                <button onClick={() => window.open('/give', '_blank')} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-sm text-white border border-emerald-500 flex items-center">
+                  <span className="mr-1.5">💰</span> Public Giving
+                </button>
+                <button onClick={() => window.open('/prayer-furnace', '_blank')} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-sm text-white border border-indigo-500 flex items-center">
+                  <span className="mr-1.5">⚔️</span> Prayer Furnace
+                </button>
+                <button onClick={() => window.open('/join/directory', '_blank')} className="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-[9px] font-bold uppercase tracking-wider transition-colors shadow-sm text-white border border-slate-600 flex items-center">
+                  <span className="mr-1.5">📝</span> Registrations
+                </button>
+             </div>
+          </div>
         </div>
 
       </div>
