@@ -1,4 +1,4 @@
-// Force Vercel Update 4
+// Force Vercel Update 6
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
@@ -87,16 +87,28 @@ function Sidebar() {
     };
   }, []);
 
+  // 🧠 LIVE NOTIFICATION & GLOBAL PERMISSION ENGINE (MERGED FIXES)
   useEffect(() => {
     let isMounted = true;
     
-    const fetchNotifications = async () => {
+    const fetchBackgroundData = async () => {
       const token = localStorage.getItem('kht_token');
       if (!token) return;
       
       const headers = { 'Authorization': `Bearer ${token}` };
       
       try {
+        // 🛡️ THE PERMISSION FIX: Silently download the latest global permissions matrix!
+        // This ensures the Head Pastor gets his permissions even if he never visits the Roles page.
+        const permRes = await fetch('https://kht-backend.onrender.com/api/v1/permissions', { headers }).catch(() => null);
+        if (permRes && permRes.ok) {
+            const permData = await permRes.json();
+            if (permData.permissions_json) {
+                localStorage.setItem('kht_permissions_db_v5', permData.permissions_json);
+            }
+        }
+
+        // 🔴 LIVE NOTIFICATIONS
         const [memRes, eaRes, soulRes, finRes, prayRes] = await Promise.all([
           fetch('https://kht-backend.onrender.com/api/v1/members', { headers }).catch(() => null),
           fetch('https://kht-backend.onrender.com/api/v1/eagles', { headers }).catch(() => null),
@@ -137,8 +149,8 @@ function Sidebar() {
     };
 
     if (currentUser) {
-      fetchNotifications();
-      const notifInterval = setInterval(fetchNotifications, 15000);
+      fetchBackgroundData();
+      const notifInterval = setInterval(fetchBackgroundData, 15000);
       return () => {
         isMounted = false;
         clearInterval(notifInterval);
@@ -212,7 +224,7 @@ function Sidebar() {
         ></div>
       )}
 
-      {/* 🛡️ THE FIX: Replaced `min-h-screen` with `h-[100dvh]` so the browser stops pushing the footer off the screen! */}
+      {/* 🛡️ THE MOBILE PADDING FIX: h-[100dvh] keeps the footer visible! */}
       <div className={`fixed inset-y-0 left-0 z-[100] w-[220px] md:w-[200px] bg-[#0B1120] text-slate-300 h-[100dvh] md:h-screen flex flex-col shadow-2xl border-r border-slate-800 flex-shrink-0 transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         
         <button onClick={() => setIsOpen(false)} className="md:hidden absolute top-4 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
@@ -278,7 +290,7 @@ function Sidebar() {
           })}
         </nav>
 
-        {/* 🛡️ THE FIX: Added `pb-8 md:pb-1.5` and `mt-auto` to lift the actions up on mobile! */}
+        {/* 🛡️ THE MOBILE PADDING FIX: mt-auto and pb-8 lifts the buttons up on mobile! */}
         <div className="mt-auto p-2.5 pb-8 md:p-1.5 border-t border-slate-800 space-y-0.5 shrink-0">
           <button 
             onClick={() => { setIsOpen(false); setShowSupportModal(true); logNavigation('IT Support', 'Modal'); }} 
