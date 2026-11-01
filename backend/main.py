@@ -763,9 +763,9 @@ def get_closed_sessions(db: Session = Depends(get_db), token: dict = Depends(ver
 # --- FINANCIAL LEDGER API ROUTES ---
 # ==========================================
 
-# 🛡️ LOCKED: Log Transaction (Admins Only)
+# 🔓 THE FIX: UNLOCKED Log Transaction (Public Kiosk Drop-box for Giving)
 @app.post("/api/v1/finances", response_model=schemas.TransactionResponse)
-def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db)):
     existing = db.query(models.Transaction).filter(models.Transaction.id == txn.id).first()
     if existing:
         raise HTTPException(status_code=400, detail="Transaction ID already exists.")
