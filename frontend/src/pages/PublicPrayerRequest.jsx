@@ -45,19 +45,16 @@ function PublicPrayerRequest() {
     const currentTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
     const formattedName = `[${eagleId}] ${name}`;
     
-    // 🛡️ THE MASTER HACK: The database silently drops 'focus' because it doesn't exist in the schema.
-    // We cram the message into the 'event' field instead to guarantee it saves safely!
+    // 🛡️ THE ULTIMATE HACK: Since the database drops 'focus' and 'event', 
+    // we cram the prayer message safely into the 'role' column!
     const payload = {
-        member_id: eagleId,
-        event: requestText, 
-        time: currentTime,
         name: formattedName, 
         duration: "0", 
         intensity: "Eagle Request",
         date: new Date().toISOString().split('T')[0],
         
         staff: formattedName, 
-        role: "Online Petitioner",
+        role: requestText, 
         start_time: currentTime,
         end_time: currentTime
     };

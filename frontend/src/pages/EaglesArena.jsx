@@ -65,7 +65,6 @@ function EaglesArena() {
   
   const [searchableNetwork, setSearchableNetwork] = useState([]);
 
-  // --- 🛡️ THE FIX: FETCH PRAYER REQUESTS DECODING ---
   const fetchData = async () => {
     const token = localStorage.getItem('kht_token');
     const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
@@ -91,11 +90,11 @@ function EaglesArena() {
          eaglesData = data.map(e => {
            const eagleId = `EA-${String(e.id).substring(0,4)}`;
            
-           // 🛡️ Decode the secret bracket ID inserted by PublicPrayerRequest
+           // 🛡️ THE FIX: We pull the request text from 'p.role' to bypass the locked schema!
            const myPrayers = mappedPrayers.filter(p => p.name && p.name.includes(`[${eagleId}]`)).map(p => ({
               id: p.id,
               date: p.date,
-              request: p.focus,
+              request: p.role, 
               status: p.duration === 1 ? "Answered" : "Pending"
            }));
 
@@ -160,7 +159,6 @@ function EaglesArena() {
     return gender === 'Male' ? 'Men Fellowship' : 'Women Fellowship';
   };
 
-  // --- EAGLES ARENA PENDING LOGIC ---
   const activeEagles = eagles.filter(e => e.status !== 'Pending');
   const pendingEagles = eagles.filter(e => e.status === 'Pending');
 

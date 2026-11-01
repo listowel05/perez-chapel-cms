@@ -31,7 +31,6 @@ function PrayerTracker() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   
-  // 🛡️ NEW: Prayer Request Inbox States
   const [showPrayerRequestsModal, setShowPrayerRequestsModal] = useState(false);
   const [showRequestShare, setShowRequestShare] = useState(false);
   
@@ -48,7 +47,6 @@ function PrayerTracker() {
     const allPerms = JSON.parse(localStorage.getItem('kht_permissions_db_v5')) || {};
     const perms = allPerms[session.role] || { canDelete: false, canShareQR: false, canViewPrayerRequests: false };
     
-    // Auto-authorize Super Admin to bypass settings for the new button
     setUserPermissions({ ...perms, isSuperAdmin: session.role === 'Super Admin (IT)' });
   }, []);
   
@@ -81,8 +79,8 @@ function PrayerTracker() {
            endTime: l.end_time,
            duration: l.duration,
            intensity: l.intensity,
-           // 🛡️ THE HACK: We extract the message from the event field!
-           focus: l.event 
+           // 🛡️ THE FIX: We pull the actual message out of the 'role' column!
+           focus: l.role 
         }));
         setPrayerLogs(formattedLogs);
       }
@@ -274,8 +272,6 @@ function PrayerTracker() {
 
   const currentTheme = getTheme();
 
-  // --- 🛡️ INTELLIGENT ROUTING OF LOGS ---
-  // We separate the true Prayer Shifts from the incoming Prayer Requests!
   const shiftLogs = prayerLogs.filter(log => log.intensity !== "Eagle Request");
   const prayerRequestLogs = prayerLogs.filter(log => log.intensity === "Eagle Request");
 
@@ -300,7 +296,6 @@ function PrayerTracker() {
     return `${s}s`;
   };
 
-  // Only rank people based on true shifts
   const warriorStats = {};
   shiftLogs.forEach(log => {
      if (!warriorStats[log.staff]) warriorStats[log.staff] = { name: log.staff, totalSeconds: 0 };
@@ -326,7 +321,6 @@ function PrayerTracker() {
 
   const matchedNamesLower = directoryMatches.map(m => `${m.firstName} ${m.lastName}`.toLowerCase());
 
-  // Only display shifts in the main ledger
   const filteredLogs = shiftLogs.filter(log => {
      if (filterStartDate && new Date(log.date) < new Date(filterStartDate)) return false;
      if (filterEndDate && new Date(log.date) > new Date(filterEndDate)) return false;
@@ -361,7 +355,6 @@ function PrayerTracker() {
 
       <div className="flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto">
         
-        {/* --- COMPACT HEADER --- */}
         <div className="flex flex-col gap-3 md:gap-0 md:flex-row md:justify-between md:items-end mb-4 border-b border-slate-200 pb-3">
           <div>
             <h1 className="text-xl font-bold text-slate-800 leading-tight">PCI Kingdom Hill Temple Obuasi</h1>
@@ -373,7 +366,6 @@ function PrayerTracker() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {userPermissions.canShareQR && (
               <>
-                {/* 🛡️ NEW: Locked Global Prayer Requests Inbox Button with Blinking Dot */}
                 {(userPermissions.canViewPrayerRequests || userPermissions.isSuperAdmin) && (
                    <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
                      <span className="mr-1 relative">
@@ -400,7 +392,6 @@ function PrayerTracker() {
           </div>
         </div>
 
-        {/* --- THE LIVE ALTAR (TIMER UI) --- */}
         <div className={`w-full rounded-xl p-5 md:p-8 mb-6 border-2 transition-all duration-1000 ease-in-out shadow-lg ${currentTheme.bg} ${currentTheme.border} ${currentTheme.shadow} relative overflow-hidden`}>
           
           {isPraying && (
@@ -482,7 +473,6 @@ function PrayerTracker() {
           </div>
         </div>
 
-        {/* --- TOP 5 LEADERBOARD --- */}
         <div className="mb-6">
            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Top 5 Prayer Warriors (All-Time)</h3>
            <div className="flex overflow-x-auto md:grid md:grid-cols-5 gap-3 pb-2 md:pb-0 snap-x">
@@ -518,7 +508,6 @@ function PrayerTracker() {
            </div>
         </div>
 
-        {/* --- PRAYER LOGS TABLE (WITH FILTERS) --- */}
         <div>
           <div className="mb-3 flex flex-col md:flex-row md:justify-between items-start md:items-end gap-3 md:gap-0">
             <div>
@@ -615,7 +604,6 @@ function PrayerTracker() {
 
       <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />
       
-      {/* --- 🛡️ NEW: DEDICATED PRAYER REQUESTS INBOX MODAL --- */}
       {showPrayerRequestsModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] overflow-hidden border border-slate-200 flex flex-col animate-scale-in">
@@ -671,7 +659,6 @@ function PrayerTracker() {
                    let displayId = "UNKNOWN";
                    let displayName = req.staff;
                    
-                   // 🛡️ THE FIX: Extract the ID and Real Name from the payload structure!
                    const match = req.staff.match(/^\[(.*?)\]\s*(.*)$/);
                    if (match) {
                       displayId = match[1];
@@ -690,7 +677,6 @@ function PrayerTracker() {
                             </span>
                         </div>
                         
-                        {/* 🛡️ THE FIX: Render the actual prayer request text successfully! */}
                         <p className="text-sm text-slate-700 leading-relaxed font-medium whitespace-pre-wrap">{req.focus}</p>
                         
                         {userPermissions.canDelete && (
@@ -708,7 +694,6 @@ function PrayerTracker() {
         </div>
       )}
 
-      {/* --- SHARE TIMER LINK MODAL --- */}
       {showShareModal && userPermissions.canShareQR && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
@@ -734,7 +719,6 @@ function PrayerTracker() {
         </div>
       )}
 
-      {/* --- QR CODE KIOSK MODAL --- */}
       {showQRModal && userPermissions.canShareQR && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border-4 border-indigo-600 animate-slide-in-right flex flex-col max-h-[90vh]">
