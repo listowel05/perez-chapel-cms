@@ -1,4 +1,4 @@
-// Force Vercel Update 4
+// Force Vercel Update 5
 import { useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
@@ -20,6 +20,7 @@ import DemoBanner from './components/DemoBanner';
 import PublicRegistration from './pages/PublicRegistration';
 import PublicProfile from './pages/PublicProfile';
 import PublicPrayerRequest from './pages/PublicPrayerRequest';
+import PublicGiving from './pages/PublicGiving'; // 🛡️ NEW IMPORT
 
 // --- THE SECURITY BOUNCER ---
 const getTokenPayload = (token) => {
@@ -152,10 +153,10 @@ function App() {
         <Route path="/check-in" element={<CheckInUI />} /> 
         <Route path="/attendance/eagles-arena" element={<CheckInUI />} />
         <Route path="/prayer-furnace" element={<PrayerTracker />} />
-        
-        {/* 🛡️ THE FIX: Specific standalone public route for Eagle's Arena Requests */}
         <Route path="/prayer-request" element={<PublicPrayerRequest />} />
-        <Route path="/give" element={<FinancialLedger />} />
+        
+        {/* 🛡️ THE FIX: Giving routed to the Public Drop-box UI */}
+        <Route path="/give" element={<PublicGiving />} />
         
         {/* --- PROTECTED ROUTES --- */}
         <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />

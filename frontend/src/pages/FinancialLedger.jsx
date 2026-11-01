@@ -613,31 +613,70 @@ function FinancialLedger() {
         </div>
       )}
 
-      {/* --- QR CODE GIVING KIOSK MODAL --- */}
+      {/* --- 🛡️ PREMIUM REDESIGN: PROJECTABLE QR GIVING KIOSK MODAL --- */}
       {showQRModal && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border-4 border-slate-900 flex flex-col max-h-[90vh]">
-            <div className="bg-slate-900 p-5 text-center text-white relative">
-              <h2 className="text-xl font-bold tracking-wider">Kingdom Hill</h2>
-              <p className="text-slate-300 text-[9px] uppercase tracking-widest mt-1">Secure Giving Kiosk</p>
-              <button onClick={() => setShowQRModal(false)} className="absolute top-3 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-md z-[80] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden border border-slate-200 flex flex-col md:flex-row max-h-[90vh] animate-scale-in relative">
+            
+            {/* Close Button overlay for full-screen mode */}
+            <button onClick={() => setShowQRModal(false)} className="absolute top-4 right-4 z-10 bg-slate-900/50 hover:bg-slate-900 text-white h-8 w-8 rounded-full flex items-center justify-center transition-colors">✕</button>
+
+            {/* Left Side: Logo & QR Code */}
+            <div className="md:w-1/2 bg-slate-50 p-8 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-slate-200">
+               <img src="/pcikhtobuasi.png" alt="Perez Chapel Logo" className="h-20 w-20 object-contain mb-4" />
+               <h2 className="text-2xl font-black text-slate-800 tracking-tight text-center">Perez Chapel International</h2>
+               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-widest mt-1 mb-8 text-center">Kingdom Hill Temple</p>
+               
+               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm relative group w-64 h-64">
+                 <img src={qrImageUrl} alt="Giving QR Code" className="w-full h-full" crossOrigin="anonymous" />
+                 <div className="absolute inset-0 bg-black/60 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm">
+                   <button onClick={downloadQRCode} className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-lg font-bold text-xs uppercase tracking-wider flex items-center shadow-lg transform transition hover:scale-105">
+                     <span className="mr-2">📥</span> Download Print File
+                   </button>
+                 </div>
+               </div>
+               
+               <p className="text-xs text-slate-500 font-medium mt-6 text-center max-w-xs leading-relaxed">
+                 Scan this code with your phone camera to securely verify your identity and give online.
+               </p>
             </div>
             
-            <div className="p-6 flex flex-col items-center text-center overflow-y-auto flex-1">
-              <p className="text-slate-800 font-bold text-lg mb-1">Give Securely Online</p>
-              <p className="text-slate-500 text-[11px] mb-5">Scan this code with your phone camera to open the secure giving portal.</p>
-              
-              <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-inner mb-5 relative group">
-                <img src={qrImageUrl} alt="Giving QR Code" className="w-56 h-56 mx-auto" crossOrigin="anonymous" />
-                <div className="absolute inset-0 bg-black/60 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <button onClick={downloadQRCode} className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold text-xs uppercase tracking-wider flex items-center shadow-lg transform transition hover:scale-105">
-                    <span className="mr-2">📥</span> Download Print File
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div className="p-3 bg-slate-50 border-t border-slate-200 text-center">
-              <button onClick={() => setShowQRModal(false)} className="bg-slate-800 hover:bg-slate-700 text-white w-full py-2 rounded font-bold uppercase tracking-wider transition shadow-sm text-xs">Close Kiosk Display</button>
+            {/* Right Side: Account Details Projection */}
+            <div className="md:w-1/2 p-8 md:p-12 flex flex-col justify-center bg-white">
+               <h3 className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-2 border-b border-emerald-100 pb-2 inline-block">Direct Transfer Details</h3>
+               <p className="text-sm text-slate-600 mb-8 font-medium">You can also transfer your gifts directly to our secure official accounts below.</p>
+               
+               <div className="space-y-6">
+                 {/* Bank Detail Box */}
+                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
+                    <div className="flex items-center mb-3">
+                       <span className="h-8 w-8 rounded bg-blue-100 text-blue-700 flex items-center justify-center text-lg mr-3">🏦</span>
+                       <h4 className="font-black text-slate-800 text-lg">GCB Bank - Obuasi</h4>
+                    </div>
+                    <div className="ml-11">
+                       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Account Number</p>
+                       <p className="text-xl font-mono font-black text-slate-900 mb-3 tracking-wider">6011010050949</p>
+                       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Account Name</p>
+                       <p className="text-sm font-bold text-slate-700">Perez Chapel International - Kingdom Hill Temple</p>
+                    </div>
+                 </div>
+
+                 {/* MoMo Detail Box */}
+                 <div className="bg-yellow-50/50 border border-yellow-200/60 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-24 h-24 bg-yellow-400 rounded-full blur-3xl opacity-20 pointer-events-none"></div>
+                    <div className="flex items-center mb-3 relative z-10">
+                       <span className="h-8 w-8 rounded bg-yellow-400 text-slate-900 flex items-center justify-center text-lg mr-3 font-black">M</span>
+                       <h4 className="font-black text-slate-800 text-lg">MTN Mobile Money</h4>
+                    </div>
+                    <div className="ml-11 relative z-10">
+                       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">MoMo Number</p>
+                       <p className="text-xl font-mono font-black text-slate-900 mb-3 tracking-wider">0595819404</p>
+                       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Registered Name</p>
+                       <p className="text-sm font-bold text-slate-700">PEREZ CHAPEL INTERNATIONAL KINGDOM HILL TEMPLE</p>
+                    </div>
+                 </div>
+               </div>
+
             </div>
           </div>
         </div>
