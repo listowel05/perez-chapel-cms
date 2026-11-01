@@ -1,4 +1,3 @@
-// Force Vercel Update 2
 import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
@@ -15,11 +14,8 @@ export const DEFAULT_MODULES = [
   { id: "chg", name: "Change Tracker", category: "System", icon: "📝", path: "/changes", permKey: "viewTracker" }
 ];
 
-// 🛡️ Reads the expiry date out of the login token. A missing, broken or expired token = NOT logged in.
 const isTokenValid = (token) => {
   if (!token) return false;
-  // 🎭 DEMO DEPLOYMENT ONLY: the in-browser mock server hands out a fake "demo-token-..." (not a real
-  // signed token). The flag is not set on the live site, so the fake token is never accepted there.
   if (import.meta.env.VITE_DEMO_MODE === 'true' && token.startsWith('demo-token-')) return true;
   try {
     const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
@@ -33,7 +29,6 @@ function Sidebar() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // 🛡️ THE FIX: no more hardcoded "Super Admin" default. The user only exists if a real, valid login exists.
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const session = localStorage.getItem('kht_active_session');
@@ -44,14 +39,14 @@ function Sidebar() {
   });
   const [userPermissions, setUserPermissions] = useState({});
   const [showSupportModal, setShowSupportModal] = useState(false);
-
   const [isOpen, setIsOpen] = useState(false);
 
-  // Always knows the current page (the 500ms timer below would otherwise see a stale value)
+  // 🛡️ NEW: Notification State Engine
+  const [notifications, setNotifications] = useState({ soul: 0, fin: 0, pray: 0 });
+
   const pathRef = useRef(location.pathname);
   pathRef.current = location.pathname;
 
-  // 🛡️ Wipes the login and sends the visitor to the login page
   const forceLogout = () => {
     localStorage.removeItem('kht_token');
     localStorage.removeItem('kht_active_session');
@@ -65,7 +60,6 @@ function Sidebar() {
     const token = localStorage.getItem('kht_token');
     const perms = localStorage.getItem('kht_permissions_db_v5');
 
-    // 🛡️ THE FIX: no valid token + session = kicked to login (direct links like /members or /settings no longer work)
     if (!session || !isTokenValid(token)) {
       forceLogout();
       return;
@@ -92,6 +86,58 @@ function Sidebar() {
       clearInterval(interval);
     };
   }, []);
+
+  // 🧠 LIVE NOTIFICATION ENGINE
+  useEffect(() => {
+    let isMounted = true;
+    
+    const fetchNotifications = async () => {
+      const token = localStorage.getItem('kht_token');
+      if (!token) return;
+      
+      const headers = { 'Authorization': `Bearer ${token}` };
+      
+      try {
+        const [soulRes, finRes, prayRes] = await Promise.all([
+          fetch('https://kht-backend.onrender.com/api/v1/souls', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/finances', { headers }).catch(() => null),
+          fetch('https://kht-backend.onrender.com/api/v1/prayer', { headers }).catch(() => null)
+        ]);
+
+        let soulCount = 0, finCount = 0, prayCount = 0;
+
+        if (soulRes && soulRes.ok) {
+          const data = await soulRes.json();
+          soulCount = data.filter(s => s.status === 'Pending').length;
+        }
+        if (finRes && finRes.ok) {
+          const data = await finRes.json();
+          finCount = data.filter(f => f.status === 'Pending Verification').length;
+        }
+        if (prayRes && prayRes.ok) {
+          const data = await prayRes.json();
+          // Duration 1 means answered, anything else is pending
+          prayCount = data.filter(p => p.intensity === 'Eagle Request' && p.duration !== '1').length;
+        }
+
+        if (isMounted) {
+          setNotifications({ soul: soulCount, fin: finCount, pray: prayCount });
+        }
+      } catch (err) {
+        // Silently skip if network drops
+      }
+    };
+
+    // Run immediately, then every 15 seconds
+    if (currentUser) {
+      fetchNotifications();
+      const notifInterval = setInterval(fetchNotifications, 15000);
+      return () => {
+        isMounted = false;
+        clearInterval(notifInterval);
+      };
+    }
+  }, [currentUser]);
 
   const logNavigation = (moduleName, path) => {
     try {
@@ -129,15 +175,9 @@ function Sidebar() {
   const handleLogout = (e) => {
     e.preventDefault();
     logNavigation('Logout', '/logout');
-    
-    // Destroy all security tokens
     localStorage.removeItem('kht_token');
     localStorage.removeItem('kht_active_session');
-
-    // 🛡️ THE FIX: tell the rest of the app the login is gone (Login.jsx fires this same event on login)
     window.dispatchEvent(new Event('kht_auth_changed'));
-
-    // Kick user to login page
     navigate('/login', { replace: true });
   };
 
@@ -167,20 +207,17 @@ function Sidebar() {
         ></div>
       )}
 
-      {/* --- SMART RESPONSIVE SIDEBAR --- */}
-      {/* Reduced mobile width to 220px, locked desktop width to 200px */}
       <div className={`fixed inset-y-0 left-0 z-[100] w-[220px] md:w-[200px] bg-[#0B1120] text-slate-300 min-h-screen flex flex-col shadow-2xl border-r border-slate-800 flex-shrink-0 transform transition-transform duration-300 ease-in-out md:relative md:translate-x-0 ${isOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         
-        {/* Mobile Close Button */}
         <button onClick={() => setIsOpen(false)} className="md:hidden absolute top-4 right-4 text-slate-400 hover:text-white text-lg font-bold">✕</button>
 
-        {/* LOGO AREA (Tighter on mobile, flush to top) */}
+        {/* LOGO AREA */}
         <div className="px-3 py-3 md:px-2.5 md:py-2.5 md:pb-1 mt-1 md:mt-0">
           <h2 className="text-xl md:text-lg font-bold text-white tracking-wide leading-tight">Kingdom Hill</h2>
           <p className="text-indigo-400 text-[9px] md:text-[8px] uppercase tracking-[0.2em] font-bold">Management System</p>
         </div>
 
-        {/* USER PROFILE (Tighter padding) */}
+        {/* USER PROFILE */}
         <div className="mx-2.5 mt-1.5 mb-1.5 md:mx-2 md:mt-1 md:mb-1 bg-slate-800/60 border border-slate-700/50 p-1.5 rounded flex items-center shadow-inner">
            <div className={`h-6 w-6 md:h-5 md:w-5 rounded flex items-center justify-center font-bold text-[9px] md:text-[8px] mr-1.5 flex-shrink-0 ${currentUser.role === 'Super Admin (IT)' ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/30' : 'bg-slate-700 text-slate-400 border border-slate-600'}`}>
              {currentUser.role === 'Super Admin (IT)' ? '🛡️' : '👤'}
@@ -191,7 +228,7 @@ function Sidebar() {
            </div>
         </div>
         
-        {/* NAVIGATION LIST (Reduced spacing on mobile) */}
+        {/* NAVIGATION LIST */}
         <nav className="flex-1 px-2.5 py-1 md:px-1.5 md:py-0 space-y-0 overflow-y-auto custom-scrollbar">
           <Link 
             to="/dashboard" 
@@ -217,9 +254,19 @@ function Sidebar() {
                       key={mod.id} 
                       to={mod.path} 
                       onClick={() => logNavigation(mod.name, mod.path)}
-                      className={`flex items-center px-2.5 py-1.5 md:px-2 md:py-1 rounded text-[11px] font-medium mt-0.5 ${isActive(mod.path)}`}
+                      className={`flex items-center justify-between px-2.5 py-1.5 md:px-2 md:py-1 rounded text-[11px] font-medium mt-0.5 ${isActive(mod.path)}`}
                     >
-                      <span className="mr-2 opacity-70 text-sm md:text-xs">{mod.icon}</span> {mod.name}
+                      <div className="flex items-center">
+                        <span className="mr-2 opacity-70 text-sm md:text-xs">{mod.icon}</span> {mod.name}
+                      </div>
+                      
+                      {/* 🛡️ LIVE NOTIFICATION BADGE INJECTION */}
+                      {notifications[mod.id] > 0 && (
+                        <span className="flex h-2 w-2 relative">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)]"></span>
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -228,7 +275,7 @@ function Sidebar() {
           })}
         </nav>
 
-        {/* FOOTER ACTIONS (Tighter padding) */}
+        {/* FOOTER ACTIONS */}
         <div className="p-2.5 md:p-1.5 border-t border-slate-800 space-y-0.5">
           <button 
             onClick={() => { setIsOpen(false); setShowSupportModal(true); logNavigation('IT Support', 'Modal'); }} 
@@ -245,12 +292,11 @@ function Sidebar() {
         </div>
       </div>
 
-{/* --- IT SUPPORT MODAL --- */}
+      {/* --- IT SUPPORT MODAL --- */}
       {showSupportModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
             
-            {/* Modal Header */}
             <div className="bg-slate-900 p-5 border-b border-slate-800 flex justify-between items-center text-white">
               <div>
                 <h3 className="font-bold uppercase tracking-wider text-sm">Contact Developer</h3>
@@ -264,7 +310,6 @@ function Sidebar() {
                 Need assistance, a custom database, or enterprise software deployment? Connect with Listowel Owusu.
               </p>
               
-              {/* Primary Contacts */}
               <div className="space-y-3 mb-5">
                 <a href="https://wa.me/233246317831" target="_blank" rel="noreferrer" className="flex items-center p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50 transition-all group shadow-sm">
                   <span className="text-xl mr-3 group-hover:scale-110 transition-transform">💬</span>
@@ -286,14 +331,12 @@ function Sidebar() {
                 </div>
               </div>
 
-              {/* Minimalist Divider */}
               <div className="flex items-center justify-center space-x-2 mb-4">
                 <div className="h-px bg-slate-100 w-full"></div>
                 <span className="text-[7px] font-bold text-slate-400 uppercase tracking-widest whitespace-nowrap">Developer Profile</span>
                 <div className="h-px bg-slate-100 w-full"></div>
               </div>
 
-              {/* Developer Links (Pill Buttons) */}
               <div className="flex flex-wrap gap-2 justify-center">
                 <a href="https://listowel.delofy.com/" target="_blank" rel="noreferrer" className="flex items-center px-3 py-2 bg-slate-50 border border-slate-200 hover:border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg text-[8px] font-bold uppercase tracking-wider transition-colors shadow-sm">
                   <span className="mr-1.5 text-xs">🌐</span> Portfolio
