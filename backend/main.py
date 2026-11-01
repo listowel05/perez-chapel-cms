@@ -666,9 +666,9 @@ def delete_soul(soul_id: int, db: Session = Depends(get_db), token: dict = Depen
 # --- PHYSICAL ATTENDANCE & GUEST API ROUTES ---
 # ==========================================
 
-# 🛡️ LOCKED: Log Single Attendance (Admins Only)
+# 🔓 UNLOCKED: Log Single Attendance (Public Kiosk Drop-box)
 @app.post("/api/v1/attendance", response_model=schemas.AttendanceResponse)
-def log_attendance(log: schemas.AttendanceCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+def log_attendance(log: schemas.AttendanceCreate, db: Session = Depends(get_db)):
     log_data = log.model_dump()
     if "tenant_id" not in log_data or not log_data["tenant_id"]:
         log_data["tenant_id"] = 1
