@@ -79,7 +79,6 @@ function PrayerTracker() {
            endTime: l.end_time,
            duration: l.duration,
            intensity: l.intensity,
-           // 🛡️ THE FIX: We pull the actual message out of the 'role' column!
            focus: l.role 
         }));
         setPrayerLogs(formattedLogs);
@@ -604,9 +603,10 @@ function PrayerTracker() {
 
       <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />
       
+      {/* --- 🛡️ NEW PREMIUM DESIGN: DEDICATED PRAYER REQUESTS INBOX MODAL --- */}
       {showPrayerRequestsModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] overflow-hidden border border-slate-200 flex flex-col animate-scale-in">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl h-[85vh] overflow-hidden border border-slate-200 flex flex-col animate-scale-in">
             
             <div className="bg-purple-700 p-4 flex justify-between items-center text-white shrink-0">
               <div>
@@ -666,26 +666,34 @@ function PrayerTracker() {
                    }
                    
                    return (
-                     <div key={req.id} className="bg-white p-5 rounded-lg shadow-sm border border-purple-100 relative group">
-                        <div className="flex justify-between items-start mb-3 border-b border-slate-100 pb-3">
-                            <div>
-                                <h4 className="font-bold text-slate-800 text-sm">{displayName}</h4>
-                                <p className="text-[9px] text-slate-400 font-mono mt-0.5">ID: {displayId} • Submitted: {req.date} at {req.startTime}</p>
+                     <div key={req.id} className="bg-white p-4 rounded-lg shadow-[0_2px_10px_-3px_rgba(6,81,237,0.1)] border border-slate-200/80 relative group hover:border-purple-200 transition-colors">
+                        <div className="flex justify-between items-start mb-3">
+                            <div className="flex items-center space-x-3">
+                              <div className="h-8 w-8 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center font-bold text-xs shrink-0">
+                                {displayName.charAt(0)}
+                              </div>
+                              <div>
+                                  <h4 className="font-bold text-slate-800 text-xs">{displayName}</h4>
+                                  <p className="text-[8px] text-slate-400 uppercase tracking-widest mt-0.5">{displayId} • {req.date} at {req.startTime}</p>
+                              </div>
                             </div>
-                            <span className={`text-[9px] font-bold uppercase tracking-widest px-2 py-1 rounded shadow-sm ${req.duration === '1' ? 'bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-amber-100 text-amber-700 border border-amber-200'}`}>
-                                {req.duration === '1' ? 'Answered' : 'Pending'}
-                            </span>
+                            <div className="flex items-center space-x-2">
+                              <span className={`text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full border shadow-sm ${req.duration === '1' ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-amber-50 text-amber-600 border-amber-200'}`}>
+                                  {req.duration === '1' ? 'Answered' : 'Pending'}
+                              </span>
+                              {userPermissions.canDelete && (
+                                <button onClick={() => handleDelete(req.id)} className="text-red-400 hover:text-red-600 p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity bg-red-50 hover:bg-red-100" title="Delete Request">
+                                  🗑️
+                                </button>
+                              )}
+                            </div>
                         </div>
                         
-                        <p className="text-sm text-slate-700 leading-relaxed font-medium whitespace-pre-wrap">{req.focus}</p>
-                        
-                        {userPermissions.canDelete && (
-                           <div className="mt-4 pt-3 border-t border-slate-50 flex justify-end">
-                              <button onClick={() => handleDelete(req.id)} className="text-red-400 hover:text-red-600 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded text-[9px] font-bold uppercase tracking-wider transition shadow-sm">
-                                Delete Request
-                              </button>
-                           </div>
-                        )}
+                        <div className="ml-11 bg-slate-50/50 p-3 rounded-md border border-slate-100/80">
+                          <p className="text-[11px] text-slate-600 leading-relaxed font-medium whitespace-pre-wrap italic">
+                            "{req.focus}"
+                          </p>
+                        </div>
                      </div>
                    )
                })}
