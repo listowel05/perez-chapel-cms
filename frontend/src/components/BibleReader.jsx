@@ -227,7 +227,7 @@ export default function BibleReader() {
                 <>
                   <div className="flex items-center mb-0.5">
                     <span className="w-1.5 h-1.5 bg-indigo-600 mr-2 rounded-full"></span>
-                    <p className="text-[8px] font-bold text-slate-500 uppercase tracking-[0.2em]">Scripture Reference Desk</p>
+                    <p className="text-[8px] font-bold text-slate-500 uppercase tracking-[0.2em]">Scripture Reference Desk - PCI-Kingdom Hill Temple - Engineered by Listowel</p>
                   </div>
                   <h1 className="text-xl font-black text-slate-900 tracking-tight">The Holy Bible</h1>
                 </>

@@ -393,7 +393,7 @@ function PrayerTracker() {
             <div>
               <h1 className="text-xl font-bold text-slate-800 leading-tight">PCI Kingdom Hill Temple Obuasi</h1>
               <p className="text-[10px] text-indigo-600 uppercase tracking-widest mt-0.5 font-bold">
-                 {isLoading ? "🔌 CONNECTING TO PRAYER DATABASE..." : "GLOBAL PRAYER SESSION RECORD"}
+                 {isLoading ? "🔌 CONNECTING TO PRAYER DATABASE..." : "GLOBAL PRAYER SESSION RECORD - Engineered by Listowel"}
               </p>
             </div>
           </div>
