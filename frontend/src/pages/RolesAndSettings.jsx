@@ -4,24 +4,24 @@ import FloatingAI from '../components/FloatingAI';
 import { DEFAULT_MODULES } from '../components/Sidebar'; 
 
 const DEFAULT_PERMISSIONS = {
-  "Super Admin (IT)": { canDelete: true, canShareQR: true, canAskAIFinance: true },
-  "Head Pastor": { canDelete: false, canShareQR: true, canAskAIFinance: true },
-  "Elder": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Deacons": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Deaconess": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Staff": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Worker": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Media": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Usher": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Instrumentalist": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "KHT Choir": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "Prayer Warrior": { canDelete: false, canShareQR: true, canAskAIFinance: false },
-  "Member": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "Youths": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "Women Fellowship": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "Men Fellowship": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "New Soul": { canDelete: false, canShareQR: false, canAskAIFinance: false },
-  "First-Time Visitor": { canDelete: false, canShareQR: false, canAskAIFinance: false }
+  "Super Admin (IT)": { canDelete: true, canShareQR: true, canAskAIFinance: true, canViewPrayerRequests: true },
+  "Head Pastor": { canDelete: false, canShareQR: true, canAskAIFinance: true, canViewPrayerRequests: true },
+  "Elder": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Deacons": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Deaconess": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Staff": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Worker": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Media": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Usher": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Instrumentalist": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "KHT Choir": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Prayer Warrior": { canDelete: false, canShareQR: true, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Member": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Youths": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Women Fellowship": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "Men Fellowship": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "New Soul": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false },
+  "First-Time Visitor": { canDelete: false, canShareQR: false, canAskAIFinance: false, canViewPrayerRequests: false }
 };
 
 const ROLES_LIST = Object.keys(DEFAULT_PERMISSIONS);
@@ -103,7 +103,7 @@ function RolesAndSettings() {
     if (isLoading) return; 
     
     const securePermissionsToSave = JSON.parse(JSON.stringify(permissions));
-    securePermissionsToSave["Super Admin (IT)"] = { canDelete: true, canShareQR: true, canAskAIFinance: true };
+    securePermissionsToSave["Super Admin (IT)"] = { canDelete: true, canShareQR: true, canAskAIFinance: true, canViewPrayerRequests: true };
     dynamicColumns.forEach(col => securePermissionsToSave["Super Admin (IT)"][col] = true);
 
     const syncPermissions = async () => {
@@ -128,8 +128,8 @@ function RolesAndSettings() {
   }, [permissions, currentUser, dynamicColumns, isLoading]);
 
   const handleTogglePermission = (role, feature) => {
-    if ((feature === 'canDelete' || feature === 'canAskAIFinance') && currentUser.role !== "Super Admin (IT)") {
-      alert(`Access Denied: Only the IT Administrator can grant or revoke ${feature === 'canDelete' ? 'Deletion' : 'AI Finance'} rights.`);
+    if ((feature === 'canDelete' || feature === 'canAskAIFinance' || feature === 'canViewPrayerRequests') && currentUser.role !== "Super Admin (IT)") {
+      alert(`Access Denied: Only the IT Administrator can grant or revoke this advanced security right.`);
       return;
     }
     setPermissions(prev => ({ ...prev, [role]: { ...prev[role], [feature]: !prev[role][feature] } }));
@@ -329,6 +329,9 @@ function RolesAndSettings() {
 
                             {isLastTable && (
                               <>
+                                {/* 🛡️ THE FIX: New Toggle Column for View Prayers */}
+                                <th className="p-2 font-bold text-center border-r border-slate-700 text-purple-300">View Prayers</th>
+                                
                                 <th className="p-2 font-bold text-center border-r border-slate-700 text-indigo-300">Share QR</th>
                                 <th className="p-2 font-bold text-center border-r border-slate-700 text-emerald-300">AI Finance</th>
                                 <th className="p-2 font-bold text-center bg-red-900/50 text-red-400">Delete</th>
@@ -343,23 +346,27 @@ function RolesAndSettings() {
                               
                               {chunk.map((feature) => (
                                 <td key={feature} className={`p-2 text-center border-r border-slate-100 ${feature === 'viewFinance' ? 'bg-emerald-50/30' : ''}`}>
-                                  <button onClick={() => handleTogglePermission(role, feature)} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role][feature] ? (feature === 'manageRoles' ? 'bg-orange-500 border-orange-500 text-white' : feature === 'viewFinance' ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-indigo-600 border-indigo-600 text-white') : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                  <button onClick={() => handleTogglePermission(role, feature)} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.[feature] ? (feature === 'manageRoles' ? 'bg-orange-500 border-orange-500 text-white' : feature === 'viewFinance' ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-indigo-600 border-indigo-600 text-white') : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
                                 </td>
                               ))}
 
                               {isLastTable && (
                                 <>
-                                  <td className="p-2 text-center border-r border-slate-100">
-                                    <button onClick={() => handleTogglePermission(role, 'canShareQR')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role].canShareQR ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                  {/* 🛡️ THE FIX: New Toggle Button for View Prayers */}
+                                  <td className="p-2 text-center border-r border-slate-100 bg-purple-50/30">
+                                    <button onClick={() => handleTogglePermission(role, 'canViewPrayerRequests')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canViewPrayerRequests ? 'bg-purple-500 border-purple-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
                                   </td>
                                   
-                                  {/* THE NEW AI FINANCE TOGGLE */}
+                                  <td className="p-2 text-center border-r border-slate-100">
+                                    <button onClick={() => handleTogglePermission(role, 'canShareQR')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canShareQR ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                  </td>
+                                  
                                   <td className="p-2 text-center border-r border-slate-100 bg-emerald-50/30">
-                                    <button onClick={() => handleTogglePermission(role, 'canAskAIFinance')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role].canAskAIFinance ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                    <button onClick={() => handleTogglePermission(role, 'canAskAIFinance')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canAskAIFinance ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
                                   </td>
 
                                   <td className="p-2 text-center border-r border-slate-100 bg-red-50/30">
-                                    <button onClick={() => handleTogglePermission(role, 'canDelete')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role].canDelete ? 'bg-red-500 border-red-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                    <button onClick={() => handleTogglePermission(role, 'canDelete')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canDelete ? 'bg-red-500 border-red-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
                                   </td>
                                 </>
                               )}

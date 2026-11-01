@@ -41,13 +41,15 @@ function PrayerTracker() {
   const [filterEndDate, setFilterEndDate] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
 
-  const [userPermissions, setUserPermissions] = useState({ canDelete: false, canShareQR: false });
+  const [userPermissions, setUserPermissions] = useState({ canDelete: false, canShareQR: false, canViewPrayerRequests: false, isSuperAdmin: false });
   
   useEffect(() => {
     const session = JSON.parse(localStorage.getItem('kht_active_session')) || { role: "Member" };
     const allPerms = JSON.parse(localStorage.getItem('kht_permissions_db_v5')) || {};
-    const perms = allPerms[session.role] || { canDelete: false, canShareQR: false };
-    setUserPermissions(perms);
+    const perms = allPerms[session.role] || { canDelete: false, canShareQR: false, canViewPrayerRequests: false };
+    
+    // Auto-authorize Super Admin to bypass settings for the new button
+    setUserPermissions({ ...perms, isSuperAdmin: session.role === 'Super Admin (IT)' });
   }, []);
   
   const prayerLinkUrl = `${window.location.origin}/prayer-furnace`;
@@ -79,7 +81,8 @@ function PrayerTracker() {
            endTime: l.end_time,
            duration: l.duration,
            intensity: l.intensity,
-           focus: l.focus // 🛡️ THE FIX: Extracted to display the prayer message
+           // 🛡️ THE HACK: We extract the message from the event field!
+           focus: l.event 
         }));
         setPrayerLogs(formattedLogs);
       }
@@ -271,7 +274,7 @@ function PrayerTracker() {
 
   const currentTheme = getTheme();
 
-  // --- 🛡️ THE FIX: INTELLIGENT ROUTING OF LOGS ---
+  // --- 🛡️ INTELLIGENT ROUTING OF LOGS ---
   // We separate the true Prayer Shifts from the incoming Prayer Requests!
   const shiftLogs = prayerLogs.filter(log => log.intensity !== "Eagle Request");
   const prayerRequestLogs = prayerLogs.filter(log => log.intensity === "Eagle Request");
@@ -370,10 +373,22 @@ function PrayerTracker() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {userPermissions.canShareQR && (
               <>
-                {/* 🛡️ NEW: Global Prayer Requests Inbox Button */}
-                <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
-                  <span className="mr-1">🙏</span> View Requests
-                </button>
+                {/* 🛡️ NEW: Locked Global Prayer Requests Inbox Button with Blinking Dot */}
+                {(userPermissions.canViewPrayerRequests || userPermissions.isSuperAdmin) && (
+                   <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+                     <span className="mr-1 relative">
+                       🙏
+                       {prayerRequestLogs.length > 0 && (
+                          <span className="absolute -top-1 -right-1 flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                          </span>
+                       )}
+                     </span>
+                     View Requests ({prayerRequestLogs.length})
+                   </button>
+                )}
+                
                 <button onClick={() => setShowShareModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
                   <span className="mr-1">🔗</span> Link
                 </button>
@@ -599,7 +614,7 @@ function PrayerTracker() {
       </div>
 
       <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />
-
+      
       {/* --- 🛡️ NEW: DEDICATED PRAYER REQUESTS INBOX MODAL --- */}
       {showPrayerRequestsModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
@@ -656,7 +671,7 @@ function PrayerTracker() {
                    let displayId = "UNKNOWN";
                    let displayName = req.staff;
                    
-                   // Extract the ID and Real Name from the database payload structure!
+                   // 🛡️ THE FIX: Extract the ID and Real Name from the payload structure!
                    const match = req.staff.match(/^\[(.*?)\]\s*(.*)$/);
                    if (match) {
                       displayId = match[1];
@@ -674,6 +689,8 @@ function PrayerTracker() {
                                 {req.duration === '1' ? 'Answered' : 'Pending'}
                             </span>
                         </div>
+                        
+                        {/* 🛡️ THE FIX: Render the actual prayer request text successfully! */}
                         <p className="text-sm text-slate-700 leading-relaxed font-medium whitespace-pre-wrap">{req.focus}</p>
                         
                         {userPermissions.canDelete && (

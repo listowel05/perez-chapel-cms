@@ -28,7 +28,7 @@ function PublicPrayerRequest() {
                 setFoundMember(data);
                 setStep(2);
             } else {
-                setStep(3); // Not found in database -> Prompt New Visitor Form
+                setStep(3); 
             }
         } else {
             setStep(3);
@@ -45,15 +45,15 @@ function PublicPrayerRequest() {
     const currentTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
     const formattedName = `[${eagleId}] ${name}`;
     
-    // 🛡️ THE FIX: We pass the real time and dynamic name to the exact fields the Prayer Furnace expects!
+    // 🛡️ THE MASTER HACK: The database silently drops 'focus' because it doesn't exist in the schema.
+    // We cram the message into the 'event' field instead to guarantee it saves safely!
     const payload = {
         member_id: eagleId,
-        event: "Eagle's Arena Submission",
+        event: requestText, 
         time: currentTime,
         name: formattedName, 
         duration: "0", 
         intensity: "Eagle Request",
-        focus: requestText,
         date: new Date().toISOString().split('T')[0],
         
         staff: formattedName, 
