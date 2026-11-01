@@ -99,8 +99,7 @@ const explainGeminiError = (err) => {
   if (err.status === 403) return `Google denied access for this key's project. Make sure the Gemini API is enabled for the project, the key has no restrictions blocking this website, and the project is not blocked.${detail}`;
   if (err.status === 429) return `Google's usage limit was reached for this key. Wait a minute and try again, or use a key from another project.${detail}`;
   if (err.status === 408) {
-    const tried = err.tried && err.tried.length ? `\n\nModels tried: ${err.tried.join(', ')}.` : '';
-    return `Google did not answer in time. Usually one of Google's newest models is overloaded, or the connection to generativelanguage.googleapis.com is slow or blocked (try another network and switch off any VPN or ad-blocker). Try again in a minute. If you know a model that works, pin it in your frontend .env file: VITE_GEMINI_MODEL=model-name${tried}${detail}`;
+    return `Google did not answer in time. Usually one of Google's newest models is overloaded, or the connection to generativelanguage.googleapis.com is slow or blocked (try another network and switch off any VPN or ad-blocker). Try again in a minute. If you know a model that works, pin it in your frontend .env file: VITE_GEMINI_MODEL=model-name${detail}`;
   }
   if (err.status === 503) return `Google's AI servers are busy right now (503). Please try again in a moment.${detail}`;
   return `Google Server Error: ${err.message}`;
@@ -484,7 +483,6 @@ Professional, insightful, helpful, and grounded in biblical wisdom when appropri
                   <span className="w-1.5 h-1.5 bg-indigo-500 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></span>
                   <span className="w-1.5 h-1.5 bg-indigo-600 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></span>
                 </div>
-                {loadingNote && <span className="text-[8px] text-slate-400 mt-1 tracking-wide">{loadingNote}</span>}
               </div>
             )}
             <div ref={messagesEndRef} />
