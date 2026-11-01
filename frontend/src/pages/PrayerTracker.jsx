@@ -41,9 +41,14 @@ function PrayerTracker() {
   const [ledgerSearch, setLedgerSearch] = useState('');
 
   const [userPermissions, setUserPermissions] = useState({ canDelete: false, canShareQR: false, canViewPrayerRequests: false, isSuperAdmin: false });
+  const [isPublicView, setIsPublicView] = useState(false);
   
   useEffect(() => {
-    const session = JSON.parse(localStorage.getItem('kht_active_session')) || { role: "Member" };
+    const token = localStorage.getItem('kht_token');
+    if (!token) setIsPublicView(true);
+
+    const sessionStr = localStorage.getItem('kht_active_session');
+    const session = sessionStr ? JSON.parse(sessionStr) : { role: "Member" };
     const allPerms = JSON.parse(localStorage.getItem('kht_permissions_db_v5')) || {};
     const perms = allPerms[session.role] || { canDelete: false, canShareQR: false, canViewPrayerRequests: false };
     
@@ -350,36 +355,51 @@ function PrayerTracker() {
 
   return (
     <div className="flex min-h-screen bg-slate-50 relative font-sans text-slate-800">
-      <Sidebar />
+      
+      {/* 🛡️ THE FIX: Completely hides the Admin Sidebar from the public view */}
+      {!isPublicView && <Sidebar />}
 
-      <div className="flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto">
+      <div className={`flex-1 min-w-0 md:min-w-[auto] p-3 pb-24 md:p-6 h-screen overflow-y-auto ${isPublicView ? 'max-w-5xl mx-auto' : ''}`}>
         
         <div className="flex flex-col gap-3 md:gap-0 md:flex-row md:justify-between md:items-end mb-4 border-b border-slate-200 pb-3">
-          <div>
-            <h1 className="text-xl font-bold text-slate-800 leading-tight">PCI Kingdom Hill Temple Obuasi</h1>
-            <p className="text-[10px] text-indigo-600 uppercase tracking-widest mt-0.5 font-bold">
-               {isLoading ? "🔌 CONNECTING TO PRAYER DATABASE..." : "GLOBAL PRAYER SESSION RECORD"}
-            </p>
+          <div className="flex items-center space-x-3">
+            {isPublicView && (
+               <img src="/pcikhtobuasi.png" alt="Church Logo" className="h-10 w-10 object-contain hidden md:block" />
+            )}
+            <div>
+              <h1 className="text-xl font-bold text-slate-800 leading-tight">PCI Kingdom Hill Temple Obuasi</h1>
+              <p className="text-[10px] text-indigo-600 uppercase tracking-widest mt-0.5 font-bold">
+                 {isLoading ? "🔌 CONNECTING TO PRAYER DATABASE..." : "GLOBAL PRAYER SESSION RECORD"}
+              </p>
+            </div>
           </div>
           
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-            {userPermissions.canShareQR && (
+            
+            {/* 🛡️ THE FIX: Only authorized Admins see the sensitive View Requests button */}
+            {!isPublicView && (userPermissions.canViewPrayerRequests || userPermissions.isSuperAdmin) && (
+               <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+                 <span className="mr-1 relative">
+                   🙏
+                   {prayerRequestLogs.length > 0 && (
+                      <span className="absolute -top-1 -right-1 flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                      </span>
+                   )}
+                 </span>
+                 View Requests ({prayerRequestLogs.length})
+               </button>
+            )}
+
+            {/* 🛡️ THE FIX: Open Bible Tab! Visible to both public and admins */}
+            <button onClick={() => window.open('/bible', '_blank')} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-blue-100 text-blue-700 border border-blue-200 rounded hover:bg-blue-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+              <span className="mr-1">📖</span> Open Bible
+            </button>
+            
+            {/* 🛡️ THE FIX: Public can see and share the timer link/QR too */}
+            {(userPermissions.canShareQR || isPublicView) && (
               <>
-                {(userPermissions.canViewPrayerRequests || userPermissions.isSuperAdmin) && (
-                   <button onClick={() => setShowPrayerRequestsModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-purple-100 text-purple-700 border border-purple-200 rounded hover:bg-purple-200 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
-                     <span className="mr-1 relative">
-                       🙏
-                       {prayerRequestLogs.length > 0 && (
-                          <span className="absolute -top-1 -right-1 flex h-2 w-2">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
-                          </span>
-                       )}
-                     </span>
-                     View Requests ({prayerRequestLogs.length})
-                   </button>
-                )}
-                
                 <button onClick={() => setShowShareModal(true)} className="flex-1 md:flex-initial justify-center px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
                   <span className="mr-1">🔗</span> Link
                 </button>
@@ -603,7 +623,6 @@ function PrayerTracker() {
 
       <FloatingAI pageKey="prayer-furnace" aiContext={aiContext} />
       
-      {/* --- 🛡️ NEW PREMIUM DESIGN: DEDICATED PRAYER REQUESTS INBOX MODAL --- */}
       {showPrayerRequestsModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[90] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl h-[85vh] overflow-hidden border border-slate-200 flex flex-col animate-scale-in">
@@ -702,7 +721,8 @@ function PrayerTracker() {
         </div>
       )}
 
-      {showShareModal && userPermissions.canShareQR && (
+      {/* --- SHARE TIMER LINK MODAL --- */}
+      {(showShareModal && (userPermissions.canShareQR || isPublicView)) && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200 animate-slide-in-right">
             <div className="bg-slate-900 p-3 flex justify-between items-center text-white">
@@ -727,7 +747,8 @@ function PrayerTracker() {
         </div>
       )}
 
-      {showQRModal && userPermissions.canShareQR && (
+      {/* --- QR CODE KIOSK MODAL --- */}
+      {(showQRModal && (userPermissions.canShareQR || isPublicView)) && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden border-4 border-indigo-600 animate-slide-in-right flex flex-col max-h-[90vh]">
             <div className="bg-indigo-600 p-5 text-center text-white relative">
