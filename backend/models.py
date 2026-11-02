@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime
+from sqlalchemy import Column, Integer, String, Float, DateTime, Text
 from database import Base
 import datetime
 
@@ -192,3 +192,22 @@ class PrayerLog(Base):
     end_time = Column(String)
     duration = Column(String)
     intensity = Column(String)
+
+class Expense(Base):
+    __tablename__ = "expenses"
+
+    id = Column(String, primary_key=True, index=True)
+    tenant_id = Column(Integer, default=1, index=True)
+    date = Column(String, index=True)
+    category = Column(String)
+    amount = Column(Float)
+    purpose = Column(String)
+    paid_to = Column(String)
+    requested_by = Column(String, nullable=True)
+    authorized_by = Column(String)
+    payment_method = Column(String, default="Cash on Hand")
+    receipt_ref = Column(String, nullable=True)
+    description = Column(Text)
+    items_json = Column(Text, nullable=True)
+    logged_by = Column(String, nullable=True)
+    status = Column(String, default="Approved")

@@ -245,3 +245,28 @@ class PrayerResponse(PrayerBase):
 
     class Config:
         from_attributes = True
+
+class ExpenseBase(BaseModel):
+    date: str
+    category: str
+    amount: float
+    purpose: str
+    paid_to: str
+    requested_by: Optional[str] = None
+    authorized_by: str
+    payment_method: Optional[str] = "Cash on Hand"
+    receipt_ref: Optional[str] = None
+    description: str
+    items_json: Optional[str] = None
+    logged_by: Optional[str] = None
+    status: str = "Approved"
+
+class ExpenseCreate(ExpenseBase):
+    id: Optional[str] = None
+
+class ExpenseResponse(ExpenseBase):
+    id: str
+    tenant_id: int
+
+    class Config:
+        from_attributes = True

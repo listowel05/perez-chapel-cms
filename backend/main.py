@@ -17,6 +17,7 @@ import bcrypt
 from sqlalchemy import inspect as sa_inspect
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import ssl
+import json
 
 # 1. Force load the secrets from the .env file in the exact same directory
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
@@ -806,6 +807,116 @@ def delete_transaction(txn_id: str, db: Session = Depends(get_db), token: dict =
     db.delete(db_txn)
     db.commit()
     return {"status": "success", "message": "Transaction deleted from Neon SQL."}
+
+
+# ==========================================
+# --- EXPENDITURE (MONEY OUT) API ROUTES ---
+# ==========================================
+
+# 🛡️ Server-side permission check for money-out routes.
+# The Super Admin (IT) role is always allowed. Every other role is read from the saved Roles & Settings
+# permissions (SystemPermission.permissions_json, keyed by role name, same shape the frontend uses).
+# Fallback chain (mirrors FinancialLedger.jsx): canViewExpenses -> canManageExpenses -> canDelete.
+# If the permissions can't be read or understood, the check FAILS CLOSED (access denied).
+EXPENSE_PERMISSION_FALLBACKS = {
+    "canViewExpenses": ("canViewExpenses", "canManageExpenses", "canDelete"),
+    "canManageExpenses": ("canManageExpenses", "canDelete"),
+}
+
+def role_has_expense_permission(db: Session, role: str, perm_key: str) -> bool:
+    if role == "Super Admin (IT)":
+        return True
+    try:
+        row = db.query(models.SystemPermission).filter(models.SystemPermission.tenant_id == 1).first()
+        raw = row.permissions_json if row else None
+        all_perms = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        role_perms = all_perms.get(role) or {}
+        for key in EXPENSE_PERMISSION_FALLBACKS.get(perm_key, (perm_key,)):
+            if key in role_perms:
+                return bool(role_perms[key])
+        return False
+    except Exception:
+        return False
+
+def generate_expense_id(db: Session) -> str:
+    for _ in range(25):
+        candidate = f"EXP-{random.randint(10000, 99999)}"
+        if not db.query(models.Expense).filter(models.Expense.id == candidate).first():
+            return candidate
+    return f"EXP-{int(datetime.datetime.utcnow().timestamp())}"
+
+# 🛡️ LOCKED: Log Expense (money leaving the church accounts)
+@app.post("/api/v1/expenses", response_model=schemas.ExpenseResponse)
+def log_expense(expense: schemas.ExpenseCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    if not role_has_expense_permission(db, token.get("role"), "canManageExpenses"):
+        raise HTTPException(status_code=403, detail="Access Denied: your role cannot record expenditure.")
+
+    data = expense.model_dump()
+
+    # Required text fields must not be blank
+    for field in ("date", "category", "purpose", "paid_to", "authorized_by", "description"):
+        value = str(data.get(field) or "").strip()
+        if not value:
+            raise HTTPException(status_code=400, detail=f"'{field}' is required.")
+        data[field] = value
+
+    # Amount must be a real positive number
+    try:
+        amount = round(float(data.get("amount")), 2)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Amount must be a number.")
+    if amount <= 0:
+        raise HTTPException(status_code=400, detail="Amount must be greater than zero.")
+    data["amount"] = amount
+
+    # Itemised purchases (optional) must be a sensible JSON list
+    items_json = data.get("items_json")
+    if items_json:
+        try:
+            parsed_items = json.loads(items_json)
+            if not isinstance(parsed_items, list) or len(parsed_items) > 100:
+                raise ValueError("bad items")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Itemised list is not valid.")
+    else:
+        data["items_json"] = None
+
+    # Tidy optional text fields
+    for field in ("requested_by", "receipt_ref"):
+        data[field] = (data.get(field) or "").strip() or None
+    data["payment_method"] = (data.get("payment_method") or "Cash on Hand").strip()
+
+    # Server decides the ID, the logger, the status and the tenant (never trust the browser for these)
+    data["id"] = generate_expense_id(db)
+    data["tenant_id"] = 1
+    data["logged_by"] = token.get("role") or data.get("logged_by")
+    data["status"] = "Approved"
+
+    new_expense = models.Expense(**data)
+    db.add(new_expense)
+    db.commit()
+    db.refresh(new_expense)
+    return new_expense
+
+# 🛡️ LOCKED: View Expenses
+@app.get("/api/v1/expenses", response_model=list[schemas.ExpenseResponse])
+def get_all_expenses(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    if not role_has_expense_permission(db, token.get("role"), "canViewExpenses"):
+        raise HTTPException(status_code=403, detail="Access Denied: your role cannot view expenditure.")
+    return db.query(models.Expense).filter(models.Expense.tenant_id == 1).order_by(models.Expense.date.desc(), models.Expense.id.desc()).all()
+
+# 🛡️ LOCKED: Delete Expense
+@app.delete("/api/v1/expenses/{expense_id}")
+def delete_expense(expense_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
+    # Deleting stays under the standalone Delete right (canDelete), never under Log Expenses
+    if not role_has_expense_permission(db, token.get("role"), "canDelete"):
+        raise HTTPException(status_code=403, detail="Access Denied: your role cannot delete expenditure.")
+    db_expense = db.query(models.Expense).filter(models.Expense.id == expense_id).first()
+    if not db_expense:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    db.delete(db_expense)
+    db.commit()
+    return {"status": "success", "message": "Expense deleted from Neon SQL."}
 
 
 # ==========================================

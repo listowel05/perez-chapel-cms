@@ -2,11 +2,88 @@ import { useState, useEffect, Fragment } from 'react';
 import Sidebar from '../components/Sidebar';
 import FloatingAI from '../components/FloatingAI';
 
+// --- 💸 MONEY-OUT CONSTANTS & HELPERS ---
+const EXPENSE_CATEGORIES = [
+  'Logistics & Transport',
+  'Utilities (Power, Water, Internet)',
+  'Salaries & Allowances',
+  'Honorarium & Appreciation',
+  'Welfare & Benevolence',
+  'Equipment & Supplies',
+  'Building & Maintenance',
+  'Media & Technology',
+  'Outreach & Missions',
+  'Events & Programs',
+  'Hospitality & Catering',
+  'Admin & Office',
+  'Project Expense',
+  'Other'
+];
+
+const PAYMENT_SOURCES = ['GCB Bank - Obuasi', 'MTN Mobile Money', 'Cash on Hand', 'Other'];
+
+const BAR_COLORS = ['bg-rose-500', 'bg-orange-500', 'bg-amber-500', 'bg-lime-500', 'bg-teal-500', 'bg-sky-500', 'bg-indigo-500', 'bg-fuchsia-500'];
+
+const TONE_CLASSES = {
+  slate: 'bg-slate-50 border-slate-200 text-slate-700',
+  indigo: 'bg-indigo-50 border-indigo-200 text-indigo-800',
+  emerald: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+  amber: 'bg-amber-50 border-amber-200 text-amber-800',
+  red: 'bg-red-50 border-red-200 text-red-800'
+};
+
+const getExpenseBadge = (cat) => {
+  switch (cat) {
+    case 'Logistics & Transport': return 'bg-orange-100 text-orange-700 border border-orange-200';
+    case 'Utilities (Power, Water, Internet)': return 'bg-sky-100 text-sky-700 border border-sky-200';
+    case 'Salaries & Allowances': return 'bg-indigo-100 text-indigo-700 border border-indigo-200';
+    case 'Honorarium & Appreciation': return 'bg-purple-100 text-purple-700 border border-purple-200';
+    case 'Welfare & Benevolence': return 'bg-pink-100 text-pink-700 border border-pink-200';
+    case 'Equipment & Supplies': return 'bg-amber-100 text-amber-700 border border-amber-200';
+    case 'Building & Maintenance': return 'bg-stone-100 text-stone-700 border border-stone-200';
+    case 'Media & Technology': return 'bg-blue-100 text-blue-700 border border-blue-200';
+    case 'Outreach & Missions': return 'bg-emerald-100 text-emerald-700 border border-emerald-200';
+    case 'Events & Programs': return 'bg-teal-100 text-teal-700 border border-teal-200';
+    case 'Hospitality & Catering': return 'bg-rose-100 text-rose-700 border border-rose-200';
+    default: return 'bg-slate-100 text-slate-700 border border-slate-200';
+  }
+};
+
+const parseExpenseItems = (raw) => {
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+// "2026-11-02" -> "2026-10" (year-zeroBasedMonth), same key shape used for the 6-month cash-flow chart
+const monthKeyOf = (dateStr) => {
+  const m = /^(\d{4})-(\d{2})/.exec(String(dateStr || ''));
+  if (m) return `${m[1]}-${Number(m[2]) - 1}`;
+  const d = new Date(dateStr);
+  return isNaN(d) ? '' : `${d.getFullYear()}-${d.getMonth()}`;
+};
+
+const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 function FinancialLedger() {
   const [activeTab, setActiveTab] = useState('analytics'); 
   const [showLogModal, setShowLogModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
+
+  // --- 💸 MONEY-OUT STATE ---
+  const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [expenses, setExpenses] = useState([]);
+  const [isLoadingExpenses, setIsLoadingExpenses] = useState(true);
+  const [isSavingExpense, setIsSavingExpense] = useState(false);
+  const [expCategory, setExpCategory] = useState('All');
+  const [expandedExpense, setExpandedExpense] = useState(null);
+  const [expAmount, setExpAmount] = useState('');
+  const [expItems, setExpItems] = useState([]);
   
   const [linkCopied, setLinkCopied] = useState('');
   const givingUrl = `${window.location.origin}/give`;   
@@ -22,7 +99,7 @@ function FinancialLedger() {
   
   const [userRole, setUserRole] = useState("Member");
   // --- 🔒 RBAC SECURITY ENGINE WITH AI FINANCE TOGGLE ---
-  const [userPermissions, setUserPermissions] = useState({ canDelete: false, canShareQR: false, canAskAIFinance: false });
+  const [userPermissions, setUserPermissions] = useState({ canDelete: false, canShareQR: false, canAskAIFinance: false, canManageExpenses: false, canViewExpenses: false });
   
   useEffect(() => {
     const session = JSON.parse(localStorage.getItem('kht_active_session')) || { role: "Member" };
@@ -37,6 +114,16 @@ function FinancialLedger() {
     
     if (perms.canAskAIFinance === undefined) {
        perms.canAskAIFinance = session.role === "Super Admin (IT)";
+    }
+
+    // 💸 Money-out permissions: Super Admin always; other roles follow their saved flags,
+    // falling back to the existing "canDelete" right until Roles & Settings gets dedicated toggles.
+    const isSuperAdmin = session.role === "Super Admin (IT)";
+    if (perms.canManageExpenses === undefined) {
+       perms.canManageExpenses = isSuperAdmin || perms.canDelete === true;
+    }
+    if (perms.canViewExpenses === undefined) {
+       perms.canViewExpenses = isSuperAdmin || perms.canManageExpenses === true;
     }
     setUserPermissions(perms);
   }, []);
@@ -92,6 +179,43 @@ function FinancialLedger() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // --- 💸 JWT SECURED EXPENSE FETCH ---
+  const fetchExpenses = async () => {
+    const token = localStorage.getItem('kht_token');
+    try {
+      const res = await fetch('https://kht-backend.onrender.com/api/v1/expenses', {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setExpenses(data.map(x => ({
+          id: x.id,
+          date: x.date,
+          category: x.category,
+          amount: Number(x.amount) || 0,
+          purpose: x.purpose,
+          paidTo: x.paid_to,
+          requestedBy: x.requested_by,
+          authorizedBy: x.authorized_by,
+          paymentMethod: x.payment_method || 'Cash on Hand',
+          receiptRef: x.receipt_ref,
+          description: x.description,
+          items: parseExpenseItems(x.items_json),
+          loggedBy: x.logged_by,
+          status: x.status
+        })));
+      }
+    } catch (error) {
+      console.error("Expense Sync Failed", error);
+    } finally {
+      setIsLoadingExpenses(false);
+    }
+  };
+
+  useEffect(() => {
+    if (userPermissions.canViewExpenses) fetchExpenses();
+  }, [userPermissions.canViewExpenses]);
 
   const normalizePhone = (phone) => {
     if (!phone) return "";
@@ -175,6 +299,138 @@ function FinancialLedger() {
   const formatCurrency = (amount) => {
     return new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS' }).format(amount);
   };
+
+  // --- 💸 MONEY-OUT ENGINE: EXPENSES, BALANCE & INSIGHTS ---
+  const inDateRange = (dateStr) => {
+    if (perfStartDate && new Date(dateStr) < new Date(perfStartDate)) return false;
+    if (perfEndDate && new Date(dateStr) > new Date(perfEndDate)) return false;
+    return true;
+  };
+  const sumAmounts = (list) => list.reduce((s, x) => s + Number(x.amount || 0), 0);
+  const isDateFiltered = Boolean(perfStartDate || perfEndDate);
+
+  // All-time position (never affected by filters) = what is actually left in hand
+  const verifiedIncomeAllTime = sumAmounts(transactions.filter(t => t.status !== "Pending Verification"));
+  const pendingIncomeList = transactions.filter(t => t.status === "Pending Verification");
+  const pendingIncomeAmount = sumAmounts(pendingIncomeList);
+  const expensesAllTime = sumAmounts(expenses);
+  const balanceInHand = verifiedIncomeAllTime - expensesAllTime;
+
+  // Period position (date range filter only)
+  const periodIncome = sumAmounts(transactions.filter(t => t.status !== "Pending Verification" && inDateRange(t.date)));
+  const dashExpenses = expenses.filter(e => inDateRange(e.date));
+  const periodExpenseTotal = sumAmounts(dashExpenses);
+  const periodNet = periodIncome - periodExpenseTotal;
+  const spendRatio = periodIncome > 0 ? (periodExpenseTotal / periodIncome) * 100 : null;
+
+  // Expenses tab list (date range + expense category)
+  const filteredExpenses = dashExpenses
+    .filter(e => expCategory === 'All' || e.category === expCategory)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  const filteredExpensesTotal = sumAmounts(filteredExpenses);
+  const recentExpenses = [...dashExpenses].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+
+  // Group by any text field (case-insensitive, so "Pastor John" and "pastor john" merge)
+  const groupTotals = (list, keyFn) => {
+    const map = {};
+    list.forEach(item => {
+      const raw = String(keyFn(item) || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      if (!map[key]) map[key] = { name: raw, total: 0, count: 0 };
+      map[key].total += item.amount;
+      map[key].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.total - a.total);
+  };
+
+  const expenseByCategory = groupTotals(dashExpenses, e => e.category);
+  const expenseBySource = groupTotals(dashExpenses, e => e.paymentMethod);
+  const topRecipients = groupTotals(dashExpenses, e => e.paidTo).slice(0, 5);
+  const topAuthorizers = groupTotals(dashExpenses, e => e.authorizedBy).slice(0, 5);
+  const largestExpense = dashExpenses.reduce((max, e) => (!max || e.amount > max.amount ? e : max), null);
+  const avgExpense = dashExpenses.length ? periodExpenseTotal / dashExpenses.length : 0;
+
+  // Last 6 calendar months (always all-time data, independent of the filters)
+  const cashFlowMonths = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(currentDate.getFullYear(), currentDate.getMonth() - (5 - i), 1);
+    return { key: `${d.getFullYear()}-${d.getMonth()}`, label: d.toLocaleString('default', { month: 'short' }), income: 0, expense: 0 };
+  });
+  transactions.filter(t => t.status !== "Pending Verification").forEach(t => {
+    const m = cashFlowMonths.find(x => x.key === monthKeyOf(t.date));
+    if (m) m.income += Number(t.amount || 0);
+  });
+  expenses.forEach(e => {
+    const m = cashFlowMonths.find(x => x.key === monthKeyOf(e.date));
+    if (m) m.expense += e.amount;
+  });
+  const maxFlow = Math.max(1, ...cashFlowMonths.flatMap(m => [m.income, m.expense]));
+
+  // Plain-language insights
+  const insights = [];
+  if (balanceInHand < 0) {
+    insights.push({ icon: '🚨', tone: 'red', text: `Money out has gone above verified money in by ${formatCurrency(Math.abs(balanceInHand))}. Check for income that was never logged, or review recent spending.` });
+  }
+  if (pendingIncomeList.length > 0) {
+    insights.push({ icon: '⏳', tone: 'amber', text: `${plural(pendingIncomeList.length, 'incoming gift')} (${formatCurrency(pendingIncomeAmount)}) still waiting for verification, so not yet counted in the balance.` });
+  }
+  if (dashExpenses.length === 0) {
+    insights.push({ icon: 'ℹ️', tone: 'slate', text: isDateFiltered ? 'No expenditure was recorded in this date range.' : 'No expenditure has been recorded yet. Use "Log Expense" to start tracking where the money goes.' });
+  } else {
+    const topCat = expenseByCategory[0];
+    insights.push({ icon: '🏷️', tone: 'indigo', text: `${topCat.name} is the biggest spending area: ${formatCurrency(topCat.total)} (${((topCat.total / periodExpenseTotal) * 100).toFixed(0)}% of all money out).` });
+    if (spendRatio !== null) {
+      insights.push({
+        icon: '📉',
+        tone: spendRatio >= 100 ? 'red' : spendRatio >= 80 ? 'amber' : 'emerald',
+        text: `Spending used ${spendRatio.toFixed(1)}% of the verified income in this period${spendRatio >= 100 ? ', more than what came in.' : spendRatio >= 80 ? ', leaving a thin margin.' : ', leaving a healthy margin.'}`
+      });
+    }
+    if (largestExpense) {
+      insights.push({ icon: '💥', tone: 'slate', text: `Largest single expense: "${largestExpense.purpose}" at ${formatCurrency(largestExpense.amount)} (paid to ${largestExpense.paidTo}, authorized by ${largestExpense.authorizedBy}, ${largestExpense.date}).` });
+    }
+    insights.push({ icon: '🧮', tone: 'slate', text: `${plural(dashExpenses.length, 'expense')} recorded, averaging ${formatCurrency(avgExpense)} each.` });
+    if (topRecipients[0]) {
+      insights.push({ icon: '👤', tone: 'slate', text: `${topRecipients[0].name} received the most money out: ${formatCurrency(topRecipients[0].total)} across ${plural(topRecipients[0].count, 'payment')}.` });
+    }
+    if (topAuthorizers[0]) {
+      insights.push({ icon: '✍️', tone: 'slate', text: `${topAuthorizers[0].name} authorized the most spending: ${plural(topAuthorizers[0].count, 'expense')} worth ${formatCurrency(topAuthorizers[0].total)}.` });
+    }
+  }
+  const prevMonthSpend = cashFlowMonths[4].expense;
+  const thisMonthSpend = cashFlowMonths[5].expense;
+  if (prevMonthSpend > 0) {
+    const change = ((thisMonthSpend - prevMonthSpend) / prevMonthSpend) * 100;
+    insights.push({
+      icon: change > 0 ? '📈' : '📉',
+      tone: change > 25 ? 'amber' : 'slate',
+      text: `This month's spending is ${formatCurrency(thisMonthSpend)}, ${Math.abs(change).toFixed(0)}% ${change >= 0 ? 'higher' : 'lower'} than last month (${formatCurrency(prevMonthSpend)}).`
+    });
+  }
+
+  const renderRankList = (title, icon, rows, countLabel) => (
+    <div className="bg-white rounded shadow-sm border border-slate-200 p-4">
+      <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest mb-3">{icon} {title}</h4>
+      {rows.length === 0 ? (
+        <p className="text-[10px] text-slate-400">No data yet.</p>
+      ) : (
+        <div className="space-y-2.5">
+          {rows.map((r, i) => (
+            <div key={r.name} className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center min-w-0">
+                <span className="h-4 w-4 rounded-full bg-slate-100 text-slate-500 text-[8px] font-black flex items-center justify-center mr-2 shrink-0">{i + 1}</span>
+                <span className="font-bold text-slate-700 truncate">{r.name}</span>
+              </div>
+              <div className="text-right pl-2 whitespace-nowrap">
+                <div className="font-bold text-slate-800">{formatCurrency(r.total)}</div>
+                <div className="text-[8px] text-slate-400 uppercase tracking-wider">{plural(r.count, countLabel)}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
   // --- 🛡️ THE FIX: TRUE POSTGRES CLOUD DATABASE DELETION ENGINE ---
   const handleDelete = async (idToDelete) => {
@@ -301,6 +557,120 @@ function FinancialLedger() {
     document.body.removeChild(a);
   };
 
+  // --- 💸 MONEY-OUT HANDLERS ---
+  const addExpItem = () => setExpItems(prev => [...prev, { name: '', qty: 1, unit: '' }]);
+  const updateExpItem = (idx, field, value) => setExpItems(prev => prev.map((it, i) => (i === idx ? { ...it, [field]: value } : it)));
+  const removeExpItem = (idx) => setExpItems(prev => prev.filter((_, i) => i !== idx));
+
+  const expItemsTotal = expItems.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.unit) || 0), 0);
+  const hasItemTotal = expItemsTotal > 0;
+  const effectiveExpAmount = hasItemTotal ? expItemsTotal : Number(expAmount) || 0;
+
+  const closeExpenseModal = () => {
+    setShowExpenseModal(false);
+    setExpAmount('');
+    setExpItems([]);
+  };
+
+  // --- 🛡️ JWT SECURED EXPENSE LOGGING ---
+  const handleLogExpense = async (e) => {
+    e.preventDefault();
+    if (!userPermissions.canManageExpenses) return alert("Access Denied.");
+
+    const form = new FormData(e.target);
+    const amount = Math.round(effectiveExpAmount * 100) / 100;
+    if (!(amount > 0)) return alert("Enter an amount greater than zero, or add itemised costs.");
+
+    if (amount > balanceInHand) {
+      const proceed = window.confirm(`This expense (${formatCurrency(amount)}) is more than the balance currently on record (${formatCurrency(balanceInHand)}). Record it anyway?`);
+      if (!proceed) return;
+    }
+
+    const cleanItems = expItems
+      .filter(it => String(it.name || '').trim() !== '')
+      .map(it => ({ name: it.name.trim(), qty: Number(it.qty) || 1, unit: Number(it.unit) || 0 }));
+
+    const payload = {
+      date: form.get("date"),
+      category: form.get("category"),
+      amount,
+      purpose: String(form.get("purpose") || '').trim(),
+      paid_to: String(form.get("paidTo") || '').trim(),
+      requested_by: String(form.get("requestedBy") || '').trim() || null,
+      authorized_by: String(form.get("authorizedBy") || '').trim(),
+      payment_method: form.get("paymentMethod"),
+      receipt_ref: String(form.get("receiptRef") || '').trim() || null,
+      description: String(form.get("description") || '').trim(),
+      items_json: cleanItems.length ? JSON.stringify(cleanItems) : null,
+      logged_by: userRole,
+      status: "Approved"
+    };
+
+    const token = localStorage.getItem('kht_token');
+    setIsSavingExpense(true);
+    try {
+      const res = await fetch('https://kht-backend.onrender.com/api/v1/expenses', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': token ? `Bearer ${token}` : ''
+        },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        await fetchExpenses();
+        closeExpenseModal();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(`Database Error: ${typeof err.detail === 'string' ? err.detail : 'Could not save this expense. Please check the form.'}`);
+      }
+    } catch (error) {
+      alert("Server Offline.");
+    } finally {
+      setIsSavingExpense(false);
+    }
+  };
+
+  const handleDeleteExpense = async (idToDelete) => {
+    if (!userPermissions.canDelete) return alert("Access Denied.");
+    if (!window.confirm("CRITICAL WARNING: Permanently delete this expense record? The amount will be added back to the balance.")) return;
+
+    const token = localStorage.getItem('kht_token');
+    try {
+      const res = await fetch(`https://kht-backend.onrender.com/api/v1/expenses/${idToDelete}`, {
+        method: 'DELETE',
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
+      if (res.ok) {
+        setExpenses(prev => prev.filter(x => x.id !== idToDelete));
+        if (expandedExpense === idToDelete) setExpandedExpense(null);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        alert(`Failed to delete: ${typeof err.detail === 'string' ? err.detail : 'Unknown error'}`);
+      }
+    } catch (error) {
+      alert("Server Offline: Could not reach the FastAPI database.");
+    }
+  };
+
+  const exportExpensesToCSV = () => {
+    const headers = ["Expense ID", "Date", "Category", "Purpose", "Amount (GHS)", "Paid To / Collected By", "Requested By", "Authorized By", "Paid From", "Receipt / Invoice Ref", "Items Purchased", "Detailed Notes", "Logged By"];
+    const rows = filteredExpenses.map(x => [
+      x.id, x.date, x.category, x.purpose, x.amount, x.paidTo, x.requestedBy, x.authorizedBy, x.paymentMethod, x.receiptRef,
+      x.items.map(i => `${i.name} x${i.qty} @ ${i.unit}`).join('; '),
+      x.description, x.loggedBy
+    ].map(csvCell).join(","));
+    const csv = [headers.map(csvCell).join(","), ...rows].join("\n");
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.setAttribute("href", url);
+    a.setAttribute("download", `KHT_Expenditure_${perfStartDate || 'AllTime'}.csv`);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   const getCategoryBadge = (cat) => {
     switch (cat) {
       case 'Tithe': return 'bg-indigo-100 text-indigo-700 border border-indigo-200';
@@ -327,7 +697,16 @@ function FinancialLedger() {
     stats: isAuthorizedForFinanceAI ? {
       totalRevenue, totalSundayOfferings, totalTithes, totalMidWeek, totalProjectFund, totalWelfare, totalGift, totalUnspecified
     } : { message: "Data redacted due to security clearance." },
-    recentTransactions: isAuthorizedForFinanceAI ? [...spanTransactions].slice(0, 200).map(t => ({ id: t.id, date: t.date, category: t.category, amount: t.amount, status: t.status })) : []
+    recentTransactions: isAuthorizedForFinanceAI ? [...spanTransactions].slice(0, 200).map(t => ({ id: t.id, date: t.date, category: t.category, amount: t.amount, status: t.status })) : [],
+    moneyOut: (isAuthorizedForFinanceAI && userPermissions.canViewExpenses) ? {
+      balanceInHand, verifiedIncomeAllTime, expensesAllTime, periodIncome, periodExpenseTotal, periodNet,
+      expenseByCategory: expenseByCategory.map(c => ({ category: c.name, total: c.total, count: c.count })),
+      topRecipients: topRecipients.map(r => ({ name: r.name, total: r.total, count: r.count })),
+      topAuthorizers: topAuthorizers.map(r => ({ name: r.name, total: r.total, count: r.count })),
+      recentExpenses: [...dashExpenses].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 100).map(x => ({
+        id: x.id, date: x.date, category: x.category, amount: x.amount, purpose: x.purpose, paidTo: x.paidTo, authorizedBy: x.authorizedBy, paymentMethod: x.paymentMethod
+      }))
+    } : { message: "Expenditure data redacted due to security clearance." }
   };
 
   return (
@@ -345,11 +724,17 @@ function FinancialLedger() {
           
           <div className="flex flex-wrap items-center gap-2 md:flex-nowrap md:gap-0 md:space-x-2 w-full md:w-auto">
             <div className="bg-slate-200 p-0.5 rounded flex space-x-0.5 flex-1 md:flex-initial">
+              {userPermissions.canViewExpenses && (
+                <button onClick={() => setActiveTab('dashboard')} className={`flex-1 md:flex-initial px-2 md:px-3 py-1 text-[9px] md:text-[10px] font-bold uppercase tracking-wider rounded transition-all ${activeTab === 'dashboard' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>📈 Dashboard</button>
+              )}
               <button onClick={() => setActiveTab('analytics')} className={`flex-1 md:flex-initial px-2 md:px-3 py-1 text-[9px] md:text-[10px] font-bold uppercase tracking-wider rounded transition-all ${activeTab === 'analytics' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>📊 Analytics</button>
               <button onClick={() => setActiveTab('ledger')} className={`flex-1 md:flex-initial px-2 md:px-3 py-1 text-[9px] md:text-[10px] font-bold uppercase tracking-wider rounded transition-all ${activeTab === 'ledger' ? 'bg-white text-emerald-700 shadow-sm relative' : 'text-slate-500 hover:text-slate-700'}`}>
                 📝 Ledger
                 {pendingCount > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[7px] px-1 rounded-full">{pendingCount}</span>}
               </button>
+              {userPermissions.canViewExpenses && (
+                <button onClick={() => setActiveTab('expenses')} className={`flex-1 md:flex-initial px-2 md:px-3 py-1 text-[9px] md:text-[10px] font-bold uppercase tracking-wider rounded transition-all ${activeTab === 'expenses' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>💸 Expenses</button>
+              )}
             </div>
             
             <>
@@ -364,6 +749,12 @@ function FinancialLedger() {
             <button onClick={() => setShowLogModal(true)} className="px-3 md:px-4 py-1.5 bg-slate-900 text-white rounded hover:bg-slate-800 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
               <span className="mr-1">💰</span> Log Revenue
             </button>
+
+            {userPermissions.canManageExpenses && (
+              <button onClick={() => setShowExpenseModal(true)} className="px-3 md:px-4 py-1.5 bg-rose-600 text-white rounded hover:bg-rose-700 transition-colors text-[9px] md:text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+                <span className="mr-1">💸</span> Log Expense
+              </button>
+            )}
           </div>
         </div>
 
@@ -378,7 +769,16 @@ function FinancialLedger() {
                  <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest hidden md:inline">To:</span>
                  <input type="date" value={perfEndDate} onChange={(e) => setPerfEndDate(e.target.value)} className="w-full md:w-auto px-2 py-1 border border-slate-300 text-slate-700 rounded outline-none focus:border-emerald-500 text-[10px] bg-slate-50 cursor-pointer" />
               </div>
-              <div className="flex items-center space-x-2 md:border-l md:border-slate-200 md:pl-3 w-full md:w-auto">
+              {activeTab === 'expenses' && (
+                <div className="flex items-center space-x-2 md:border-l md:border-slate-200 md:pl-3 w-full md:w-auto">
+                   <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest hidden md:inline">Type:</span>
+                   <select value={expCategory} onChange={(e) => setExpCategory(e.target.value)} className="w-full md:w-auto px-2 py-1 border border-slate-300 text-slate-700 rounded outline-none focus:border-rose-500 text-[10px] bg-slate-50 cursor-pointer font-bold">
+                      <option value="All">All Categories</option>
+                      {EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                   </select>
+                </div>
+              )}
+              <div className={`${(activeTab === 'analytics' || activeTab === 'ledger') ? 'flex' : 'hidden'} items-center space-x-2 md:border-l md:border-slate-200 md:pl-3 w-full md:w-auto`}>
                  <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest hidden md:inline">Type:</span>
                  <select value={perfCategory} onChange={(e) => setPerfCategory(e.target.value)} className="w-full md:w-auto px-2 py-1 border border-slate-300 text-slate-700 rounded outline-none focus:border-emerald-500 text-[10px] bg-slate-50 cursor-pointer font-bold">
                     <option value="All">All Categories</option>
@@ -391,14 +791,14 @@ function FinancialLedger() {
                     <option value="Unspecified">Unspecified</option>
                  </select>
               </div>
-              {(perfStartDate || perfEndDate || perfCategory !== 'All') && (
-                 <button onClick={() => {setPerfStartDate(''); setPerfEndDate(''); setPerfCategory('All');}} className="w-full md:w-auto px-2 py-1 bg-red-50 text-red-600 font-bold text-[9px] uppercase tracking-wider rounded hover:bg-red-100 transition shadow-sm md:ml-2">Clear</button>
+              {(perfStartDate || perfEndDate || perfCategory !== 'All' || expCategory !== 'All') && (
+                 <button onClick={() => {setPerfStartDate(''); setPerfEndDate(''); setPerfCategory('All'); setExpCategory('All');}} className="w-full md:w-auto px-2 py-1 bg-red-50 text-red-600 font-bold text-[9px] uppercase tracking-wider rounded hover:bg-red-100 transition shadow-sm md:ml-2">Clear</button>
               )}
            </div>
         </div>
 
         {/* --- FULL 8-CARD METRIC GRID --- */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+        <div className={`${(activeTab === 'analytics' || activeTab === 'ledger') ? 'grid' : 'hidden'} grid-cols-2 md:grid-cols-4 gap-3 mb-5`}>
           <div className="bg-gradient-to-br from-slate-800 to-slate-900 text-white p-3 rounded shadow-sm border border-slate-700 flex flex-col justify-center relative overflow-hidden col-span-2 md:col-span-1">
             {(perfStartDate || perfEndDate || perfCategory !== 'All') && <div className="absolute inset-0 bg-white opacity-10 animate-pulse"></div>}
             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1 relative z-10">Verified Revenue ({(perfStartDate || perfEndDate || perfCategory !== 'All') ? 'Filtered' : 'All Time'})</p>
@@ -433,6 +833,258 @@ function FinancialLedger() {
             <h3 className="text-lg font-bold text-slate-800">{formatCurrency(totalUnspecified)}</h3>
           </div>
         </div>
+
+        {/* ===================== 📈 FINANCE DASHBOARD ===================== */}
+        {activeTab === 'dashboard' && userPermissions.canViewExpenses && (
+          <div className="animate-fade-in space-y-4">
+
+            {/* HEADLINE NUMBERS */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className={`col-span-2 md:col-span-1 p-3 rounded shadow-sm border text-white flex flex-col justify-center ${balanceInHand >= 0 ? 'bg-gradient-to-br from-emerald-700 to-emerald-900 border-emerald-800' : 'bg-gradient-to-br from-red-700 to-red-900 border-red-800'}`}>
+                <p className="text-[9px] font-bold text-white/70 uppercase tracking-widest mb-1">Balance In Hand (All Time)</p>
+                <h3 className="text-xl font-black">{formatCurrency(balanceInHand)}</h3>
+                <p className="text-[9px] text-white/70 mt-1">{formatCurrency(verifiedIncomeAllTime)} in − {formatCurrency(expensesAllTime)} out</p>
+              </div>
+              <div className="bg-white p-3 rounded shadow-sm border border-slate-200 border-b-4 border-b-emerald-500 flex flex-col justify-center">
+                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Money In ({isDateFiltered ? 'Filtered' : 'All Time'})</p>
+                <h3 className="text-lg font-bold text-slate-800">{formatCurrency(periodIncome)}</h3>
+                <p className="text-[9px] text-slate-400 mt-1">Verified income only</p>
+              </div>
+              <div className="bg-white p-3 rounded shadow-sm border border-slate-200 border-b-4 border-b-rose-500 flex flex-col justify-center">
+                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Money Out ({isDateFiltered ? 'Filtered' : 'All Time'})</p>
+                <h3 className="text-lg font-bold text-rose-600">{formatCurrency(periodExpenseTotal)}</h3>
+                <p className="text-[9px] text-slate-400 mt-1">{plural(dashExpenses.length, 'expense')}</p>
+              </div>
+              <div className="bg-white p-3 rounded shadow-sm border border-slate-200 border-b-4 border-b-indigo-500 flex flex-col justify-center">
+                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Spent Of Income</p>
+                <h3 className="text-lg font-bold text-slate-800">{spendRatio === null ? '—' : `${spendRatio.toFixed(1)}%`}</h3>
+                <p className={`text-[9px] mt-1 font-bold ${periodNet >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>Net {formatCurrency(periodNet)}</p>
+              </div>
+            </div>
+
+            {isLoadingExpenses && (
+              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest animate-pulse">Loading expenditure data...</p>
+            )}
+
+            {/* PURPOSE BREAKDOWN + 6-MONTH CASH FLOW */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white rounded shadow-sm border border-slate-200 p-4">
+                <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest mb-3">🏷️ What The Money Was Used For</h4>
+                {expenseByCategory.length === 0 ? (
+                  <p className="text-[10px] text-slate-400">No expenditure recorded for this period.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {expenseByCategory.map((c, i) => {
+                      const pct = periodExpenseTotal > 0 ? (c.total / periodExpenseTotal) * 100 : 0;
+                      return (
+                        <div key={c.name}>
+                          <div className="flex justify-between text-[10px] mb-1">
+                            <span className="font-bold text-slate-700 truncate pr-2">{c.name} <span className="text-slate-400 font-medium">({c.count})</span></span>
+                            <span className="font-bold text-slate-800 whitespace-nowrap">{formatCurrency(c.total)} <span className="text-slate-400 font-medium">· {pct.toFixed(0)}%</span></span>
+                          </div>
+                          <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full ${BAR_COLORS[i % BAR_COLORS.length]}`} style={{ width: `${pct}%` }}></div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-white rounded shadow-sm border border-slate-200 p-4">
+                <div className="flex justify-between items-center mb-3">
+                  <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">📊 6-Month Cash Flow</h4>
+                  <div className="flex items-center space-x-3 text-[8px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="flex items-center"><span className="h-2 w-2 rounded-sm bg-emerald-500 mr-1"></span>In</span>
+                    <span className="flex items-center"><span className="h-2 w-2 rounded-sm bg-rose-500 mr-1"></span>Out</span>
+                  </div>
+                </div>
+                <div className="flex items-end justify-between gap-2">
+                  {cashFlowMonths.map(m => (
+                    <div key={m.key} className="flex-1 flex flex-col items-center">
+                      <div className="flex items-end justify-center gap-1 w-full h-32">
+                        <div className="w-3 md:w-4 bg-emerald-500 rounded-t" style={{ height: `${m.income > 0 ? Math.max((m.income / maxFlow) * 100, 3) : 0}%` }} title={`In: ${formatCurrency(m.income)}`}></div>
+                        <div className="w-3 md:w-4 bg-rose-500 rounded-t" style={{ height: `${m.expense > 0 ? Math.max((m.expense / maxFlow) * 100, 3) : 0}%` }} title={`Out: ${formatCurrency(m.expense)}`}></div>
+                      </div>
+                      <span className="text-[9px] font-bold text-slate-500 mt-1 uppercase">{m.label}</span>
+                      <span className="text-[8px] font-bold text-slate-400">{formatCurrency(m.income - m.expense)}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[8px] text-slate-400 mt-2 uppercase tracking-wider">Figure under each month = net (in − out). Not affected by the date filter.</p>
+              </div>
+            </div>
+
+            {/* INSIGHTS */}
+            <div className="bg-white rounded shadow-sm border border-slate-200 p-4">
+              <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest mb-3">💡 Insights {isDateFiltered ? '(Filtered Period)' : ''}</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {insights.map((ins, i) => (
+                  <div key={i} className={`flex items-start border rounded p-2.5 text-[11px] leading-snug ${TONE_CLASSES[ins.tone] || TONE_CLASSES.slate}`}>
+                    <span className="mr-2 text-sm leading-none">{ins.icon}</span>
+                    <span className="font-medium">{ins.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* WHO / WHERE */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {renderRankList('Who Received The Money', '👤', topRecipients, 'payment')}
+              {renderRankList('Who Authorized It', '✍️', topAuthorizers, 'approval')}
+              {renderRankList('Paid From', '🏦', expenseBySource.slice(0, 5), 'expense')}
+            </div>
+
+            {/* LATEST MONEY OUT */}
+            <div className="bg-white rounded shadow-sm border border-slate-200 overflow-hidden">
+              <div className="flex justify-between items-center p-3 border-b border-slate-100">
+                <h4 className="text-[10px] font-black text-slate-800 uppercase tracking-widest">🧾 Latest Money Out</h4>
+                <button onClick={() => setActiveTab('expenses')} className="text-[9px] font-bold text-indigo-600 uppercase tracking-wider hover:underline">View All →</button>
+              </div>
+              {recentExpenses.length === 0 ? (
+                <p className="p-4 text-[10px] text-slate-400">Nothing here yet.</p>
+              ) : recentExpenses.map(exp => (
+                <div key={exp.id} className="flex justify-between items-center px-3 py-2.5 border-b border-slate-50 last:border-0">
+                  <div className="min-w-0 pr-3">
+                    <div className="text-[11px] font-bold text-slate-800 truncate">{exp.purpose}</div>
+                    <div className="text-[9px] text-slate-500 truncate">{exp.date} • Paid to {exp.paidTo} • Authorized by {exp.authorizedBy}</div>
+                  </div>
+                  <div className="text-xs font-bold text-rose-600 whitespace-nowrap">− {formatCurrency(exp.amount)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================== 💸 EXPENDITURE LEDGER ===================== */}
+        {activeTab === 'expenses' && userPermissions.canViewExpenses && (
+          <div className="animate-fade-in">
+            <div className="flex flex-col gap-2 md:flex-row md:justify-between md:items-end mb-3">
+              <div>
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Expenditure Ledger</h3>
+                <p className="text-[9px] text-slate-500 mt-0.5">Every cedi that leaves the church accounts: who collected it, who authorized it and what it was used for. Click a row for the full details.</p>
+              </div>
+              <div className="flex items-center space-x-2">
+                <button onClick={exportExpensesToCSV} className="px-3 py-1 bg-white border border-slate-300 text-slate-700 rounded hover:bg-slate-50 transition-colors text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+                  <span className="mr-1">📥</span> Export Filtered
+                </button>
+                {userPermissions.canManageExpenses && (
+                  <button onClick={() => setShowExpenseModal(true)} className="px-3 py-1 bg-rose-600 text-white rounded hover:bg-rose-700 transition-colors text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center">
+                    <span className="mr-1">💸</span> Log Expense
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white rounded shadow-sm border border-slate-200 overflow-x-auto md:overflow-hidden">
+              <table className="w-full text-left border-collapse min-w-[860px] md:min-w-0">
+                <thead>
+                  <tr className="bg-slate-900 text-white text-[9px] uppercase tracking-widest">
+                    <th className="p-2.5 font-bold border-r border-slate-700">Expense / Purpose</th>
+                    <th className="p-2.5 font-bold text-center border-r border-slate-700">Category</th>
+                    <th className="p-2.5 font-bold border-r border-slate-700">Collected By / Authorized By</th>
+                    <th className="p-2.5 font-bold border-r border-slate-700">Paid From</th>
+                    <th className="p-2.5 font-bold text-right border-r border-slate-700">Amount</th>
+                    <th className="p-2.5 font-bold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="text-[11px] divide-y divide-slate-100">
+                  {isLoadingExpenses ? (
+                    <tr><td colSpan="6" className="p-12 text-center text-slate-500 text-xs font-bold uppercase tracking-widest"><span className="animate-pulse">Loading Expenditure Records...</span></td></tr>
+                  ) : filteredExpenses.map(exp => (
+                    <Fragment key={exp.id}>
+                      <tr onClick={() => setExpandedExpense(expandedExpense === exp.id ? null : exp.id)} className="cursor-pointer hover:bg-slate-50 transition-colors group">
+                        <td className="p-2.5 border-r border-slate-100">
+                          <div className="font-bold text-slate-800 flex items-center">
+                            <span className="mr-2 text-slate-400 text-[9px]">{expandedExpense === exp.id ? '▼' : '▶'}</span>{exp.purpose}
+                          </div>
+                          <div className="text-[9px] text-slate-500 font-mono mt-0.5 pl-4">{exp.id} • {exp.date}{exp.items.length > 0 ? ` • 🧾 ${plural(exp.items.length, 'item')}` : ''}</div>
+                        </td>
+                        <td className="p-2.5 text-center border-r border-slate-100">
+                          <span className={`px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest shadow-sm ${getExpenseBadge(exp.category)}`}>{exp.category}</span>
+                        </td>
+                        <td className="p-2.5 border-r border-slate-100">
+                          <div className="font-bold text-slate-700">{exp.paidTo}</div>
+                          <div className="text-[8px] text-slate-400 uppercase tracking-wider mt-0.5">Authorized By: {exp.authorizedBy}</div>
+                        </td>
+                        <td className="p-2.5 border-r border-slate-100 text-slate-600 font-medium">{exp.paymentMethod}</td>
+                        <td className="p-2.5 text-right border-r border-slate-100 bg-white/50">
+                          <span className="text-xs font-bold text-rose-600">− {formatCurrency(exp.amount)}</span>
+                        </td>
+                        <td className="p-2.5 text-right">
+                          {userPermissions.canDelete && (
+                            <button onClick={(ev) => { ev.stopPropagation(); handleDeleteExpense(exp.id); }} className="text-red-400 hover:text-red-600 font-bold text-[9px] uppercase tracking-wider transition-colors md:opacity-0 md:group-hover:opacity-100">
+                              Delete
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+
+                      {expandedExpense === exp.id && (
+                        <tr className="bg-slate-50">
+                          <td colSpan="6" className="p-4">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                              <div>
+                                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Detailed Notes</p>
+                                <p className="text-[11px] text-slate-700 leading-relaxed whitespace-pre-wrap">{exp.description}</p>
+                                <div className="grid grid-cols-2 gap-3 mt-3 text-[10px]">
+                                  <div><p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Requested By</p><p className="font-bold text-slate-700">{exp.requestedBy || '—'}</p></div>
+                                  <div><p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Receipt / Invoice Ref</p><p className="font-bold text-slate-700">{exp.receiptRef || '—'}</p></div>
+                                  <div><p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Logged By</p><p className="font-bold text-slate-700">{exp.loggedBy}</p></div>
+                                  <div><p className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">Status</p><p className="font-bold text-slate-700">{exp.status}</p></div>
+                                </div>
+                              </div>
+                              <div>
+                                <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Items / Products Bought</p>
+                                {exp.items.length === 0 ? (
+                                  <p className="text-[10px] text-slate-400">No itemised list was attached to this expense.</p>
+                                ) : (
+                                  <table className="w-full text-[10px] border border-slate-200 bg-white rounded">
+                                    <thead>
+                                      <tr className="bg-slate-100 text-slate-500 uppercase tracking-wider text-[8px]">
+                                        <th className="p-1.5 text-left font-bold">Item</th>
+                                        <th className="p-1.5 text-right font-bold">Qty</th>
+                                        <th className="p-1.5 text-right font-bold">Unit</th>
+                                        <th className="p-1.5 text-right font-bold">Total</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {exp.items.map((it, idx) => (
+                                        <tr key={idx}>
+                                          <td className="p-1.5 font-medium text-slate-700">{it.name}</td>
+                                          <td className="p-1.5 text-right text-slate-600">{it.qty}</td>
+                                          <td className="p-1.5 text-right text-slate-600">{formatCurrency(it.unit)}</td>
+                                          <td className="p-1.5 text-right font-bold text-slate-800">{formatCurrency((Number(it.qty) || 0) * (Number(it.unit) || 0))}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                  {!isLoadingExpenses && filteredExpenses.length === 0 && (
+                    <tr><td colSpan="6" className="p-6 text-center text-slate-500 text-xs">No expenditure found for the selected dates/category.</td></tr>
+                  )}
+                </tbody>
+                {!isLoadingExpenses && filteredExpenses.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 text-[11px]">
+                      <td colSpan="4" className="p-2.5 font-black text-slate-700 uppercase tracking-wider text-[9px]">Total Money Out ({plural(filteredExpenses.length, 'expense')})</td>
+                      <td className="p-2.5 text-right font-black text-rose-600">− {formatCurrency(filteredExpensesTotal)}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        )}
 
         {activeTab === 'analytics' && (
           <div className="animate-fade-in">
@@ -678,6 +1330,116 @@ function FinancialLedger() {
                </div>
 
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- 💸 SECURE LOG EXPENSE MODAL (MONEY OUT) --- */}
+      {showExpenseModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 animate-slide-in-right">
+            <div className="bg-slate-900 p-4 flex justify-between items-center text-white">
+              <div>
+                <h3 className="font-bold text-xs uppercase tracking-wider">Log Expense</h3>
+                <p className="text-[9px] text-slate-400 uppercase tracking-widest mt-0.5">Money Leaving The Church Accounts</p>
+              </div>
+              <button onClick={closeExpenseModal} className="text-slate-400 hover:text-white text-lg">✕</button>
+            </div>
+
+            <form onSubmit={handleLogExpense} className="p-5 overflow-y-auto max-h-[78vh]">
+              <datalist id="kht-people">
+                {allMembers.map(m => <option key={m.id} value={`${m.firstName} ${m.lastName}`} />)}
+              </datalist>
+
+              <div className="mb-4">
+                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-widest mb-1.5">Amount (GHS)</label>
+                <div className="relative shadow-sm">
+                  <span className="absolute left-3 top-2.5 text-slate-400 font-bold text-sm">GH₵</span>
+                  <input required type="number" step="0.01" min="0.01" placeholder="0.00" value={hasItemTotal ? expItemsTotal.toFixed(2) : expAmount} readOnly={hasItemTotal} onChange={(e) => setExpAmount(e.target.value)} className={`w-full border border-slate-300 rounded p-2 pl-10 text-base font-bold text-slate-800 focus:border-rose-500 focus:outline-none transition-colors ${hasItemTotal ? 'bg-slate-50' : ''}`} />
+                </div>
+                {hasItemTotal && <p className="text-[8px] text-slate-400 mt-1 uppercase tracking-wider">Auto-calculated from the itemised list below.</p>}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                <div>
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Category</label>
+                  <select name="category" className="w-full border border-slate-300 rounded p-1.5 text-[11px] font-medium text-slate-700 focus:border-rose-500 focus:outline-none bg-white">
+                    {EXPENSE_CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Date Spent</label>
+                  <input required name="date" type="date" defaultValue={new Date().toISOString().split('T')[0]} className="w-full border border-slate-300 rounded p-1.5 text-[11px] font-medium text-slate-700 focus:border-rose-500 focus:outline-none" />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Purpose (Short Title)</label>
+                  <input required name="purpose" type="text" maxLength={120} placeholder="E.g. Fuel for the church bus to the district conference" className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none placeholder-slate-300" />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Collected By / Paid To</label>
+                  <input required name="paidTo" type="text" list="kht-people" autoComplete="off" placeholder="Who took the money or received the payment" className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none placeholder-slate-300" />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Requested By (Optional)</label>
+                  <input name="requestedBy" type="text" list="kht-people" autoComplete="off" placeholder="Department head or team that asked for it" className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none placeholder-slate-300" />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Authorized By</label>
+                  <input required name="authorizedBy" type="text" list="kht-people" autoComplete="off" placeholder="Who approved this spending" className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none placeholder-slate-300" />
+                </div>
+                <div>
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Paid From</label>
+                  <select name="paymentMethod" className="w-full border border-slate-300 rounded p-1.5 text-[11px] font-medium text-slate-700 focus:border-rose-500 focus:outline-none bg-white">
+                    {PAYMENT_SOURCES.map(s => <option key={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Receipt / Invoice No. (Optional)</label>
+                  <input name="receiptRef" type="text" placeholder="E.g. Receipt #0231 or MoMo transaction ID" className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none placeholder-slate-300" />
+                </div>
+              </div>
+
+              {/* ITEMISED PURCHASES */}
+              <div className="mb-4 border border-slate-200 rounded p-3 bg-slate-50/50">
+                <div className="flex justify-between items-center mb-2">
+                  <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider">Items / Products Bought (Optional)</label>
+                  <button type="button" onClick={addExpItem} className="text-[9px] font-bold text-indigo-600 hover:text-indigo-800 uppercase tracking-wider">+ Add Item</button>
+                </div>
+                {expItems.length === 0 ? (
+                  <p className="text-[10px] text-slate-400">Add each product or service here and the total is worked out for you. Skip it for a single lump-sum payment.</p>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-12 gap-2 text-[8px] font-bold text-slate-400 uppercase tracking-wider">
+                      <span className="col-span-6">Item</span>
+                      <span className="col-span-2">Qty</span>
+                      <span className="col-span-3">Unit Cost</span>
+                      <span className="col-span-1"></span>
+                    </div>
+                    {expItems.map((it, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <input type="text" value={it.name} onChange={(e) => updateExpItem(idx, 'name', e.target.value)} placeholder="E.g. 20L fuel" className="col-span-6 border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none bg-white" />
+                        <input type="number" min="0" step="any" value={it.qty} onChange={(e) => updateExpItem(idx, 'qty', e.target.value)} className="col-span-2 border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none bg-white" />
+                        <input type="number" min="0" step="0.01" value={it.unit} onChange={(e) => updateExpItem(idx, 'unit', e.target.value)} placeholder="0.00" className="col-span-3 border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none bg-white" />
+                        <button type="button" onClick={() => removeExpItem(idx)} className="col-span-1 text-red-400 hover:text-red-600 text-sm font-bold">✕</button>
+                      </div>
+                    ))}
+                    <div className="flex justify-end text-[10px] font-bold text-slate-700 pt-2 border-t border-slate-200">Items total: {formatCurrency(expItemsTotal)}</div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mb-5">
+                <label className="block text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">Detailed Notes: What Was The Money Used For?</label>
+                <textarea required name="description" rows={3} placeholder="Explain exactly what was done with the money, e.g. who travelled, what event it supported, why it was needed." className="w-full border border-slate-300 rounded p-1.5 text-[11px] text-slate-700 focus:border-rose-500 focus:outline-none placeholder-slate-300 resize-y"></textarea>
+              </div>
+
+              <div className="flex justify-end space-x-3">
+                <button type="button" onClick={closeExpenseModal} className="px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded font-bold text-[10px] uppercase tracking-widest hover:bg-slate-50 transition shadow-sm">Cancel</button>
+                <button type="submit" disabled={isSavingExpense} className="px-4 py-2 bg-rose-600 text-white rounded font-bold text-[10px] uppercase tracking-widest hover:bg-rose-700 transition shadow-sm disabled:opacity-60">
+                  {isSavingExpense ? 'Saving...' : 'Securely Save'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

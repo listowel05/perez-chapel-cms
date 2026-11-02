@@ -26,6 +26,19 @@ const DEFAULT_PERMISSIONS = {
 
 const ROLES_LIST = Object.keys(DEFAULT_PERMISSIONS);
 
+// 💸 Money-out rights. Saved permissions from before this update have no expense keys, so fill them in:
+// Super Admin always has both; any other role keeps access only if it already held the Delete right.
+// "Log Expenses" always implies "View Expenses".
+const withExpenseDefaults = (perms) => {
+  const out = JSON.parse(JSON.stringify(perms || {}));
+  Object.keys(out).forEach(role => {
+    const isSuper = role === "Super Admin (IT)";
+    if (out[role].canManageExpenses === undefined) out[role].canManageExpenses = isSuper || out[role].canDelete === true;
+    if (out[role].canViewExpenses === undefined) out[role].canViewExpenses = isSuper || out[role].canManageExpenses === true;
+  });
+  return out;
+};
+
 function RolesAndSettings() {
   const [currentUser, setCurrentUser] = useState(() => {
     const savedSession = localStorage.getItem('kht_active_session');
@@ -39,6 +52,8 @@ function RolesAndSettings() {
   const [permissions, setPermissions] = useState(() => {
     let masterPerms = JSON.parse(JSON.stringify(DEFAULT_PERMISSIONS));
     ROLES_LIST.forEach(role => {
+      masterPerms[role].canViewExpenses = role === "Super Admin (IT)";
+      masterPerms[role].canManageExpenses = role === "Super Admin (IT)";
       DEFAULT_MODULES.forEach(mod => {
         masterPerms[role][mod.permKey] = !["Member", "Youths", "Women Fellowship", "Men Fellowship", "New Soul", "First-Time Visitor"].includes(role);
       });
@@ -76,7 +91,7 @@ function RolesAndSettings() {
       if (permRes.ok) {
         const permData = await permRes.json();
         if (permData.permissions_json) {
-           setPermissions(JSON.parse(permData.permissions_json));
+           setPermissions(withExpenseDefaults(JSON.parse(permData.permissions_json)));
            localStorage.setItem('kht_permissions_db_v5', permData.permissions_json);
         }
       }
@@ -103,7 +118,7 @@ function RolesAndSettings() {
     if (isLoading) return; 
     
     const securePermissionsToSave = JSON.parse(JSON.stringify(permissions));
-    securePermissionsToSave["Super Admin (IT)"] = { canDelete: true, canShareQR: true, canAskAIFinance: true, canViewPrayerRequests: true };
+    securePermissionsToSave["Super Admin (IT)"] = { canDelete: true, canShareQR: true, canAskAIFinance: true, canViewPrayerRequests: true, canViewExpenses: true, canManageExpenses: true };
     dynamicColumns.forEach(col => securePermissionsToSave["Super Admin (IT)"][col] = true);
 
     const syncPermissions = async () => {
@@ -128,8 +143,20 @@ function RolesAndSettings() {
   }, [permissions, currentUser, dynamicColumns, isLoading]);
 
   const handleTogglePermission = (role, feature) => {
-    if ((feature === 'canDelete' || feature === 'canAskAIFinance' || feature === 'canViewPrayerRequests') && currentUser.role !== "Super Admin (IT)") {
+    if ((feature === 'canDelete' || feature === 'canAskAIFinance' || feature === 'canViewPrayerRequests' || feature === 'canViewExpenses' || feature === 'canManageExpenses') && currentUser.role !== "Super Admin (IT)") {
       alert(`Access Denied: Only the IT Administrator can grant or revoke this advanced security right.`);
+      return;
+    }
+    // 💸 Ticking "Log Expenses" also ticks "View Expenses"; unticking "View Expenses" also unticks "Log Expenses"
+    if (feature === 'canViewExpenses' || feature === 'canManageExpenses') {
+      setPermissions(prev => {
+        const current = prev[role] || {};
+        const next = !current[feature];
+        const updated = { ...current, [feature]: next };
+        if (feature === 'canManageExpenses' && next) updated.canViewExpenses = true;
+        if (feature === 'canViewExpenses' && !next) updated.canManageExpenses = false;
+        return { ...prev, [role]: updated };
+      });
       return;
     }
     setPermissions(prev => ({ ...prev, [role]: { ...prev[role], [feature]: !prev[role][feature] } }));
@@ -334,6 +361,10 @@ function RolesAndSettings() {
                                 
                                 <th className="p-2 font-bold text-center border-r border-slate-700 text-indigo-300">Share QR</th>
                                 <th className="p-2 font-bold text-center border-r border-slate-700 text-emerald-300">AI Finance</th>
+
+                                {/* 💸 Money-out rights */}
+                                <th className="p-2 font-bold text-center border-r border-slate-700 text-rose-300">View Expenses</th>
+                                <th className="p-2 font-bold text-center border-r border-slate-700 text-rose-300">Log Expenses</th>
                                 <th className="p-2 font-bold text-center bg-red-900/50 text-red-400">Delete</th>
                               </>
                             )}
@@ -363,6 +394,15 @@ function RolesAndSettings() {
                                   
                                   <td className="p-2 text-center border-r border-slate-100 bg-emerald-50/30">
                                     <button onClick={() => handleTogglePermission(role, 'canAskAIFinance')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canAskAIFinance ? 'bg-emerald-500 border-emerald-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                  </td>
+
+                                  {/* 💸 Money-out toggles */}
+                                  <td className="p-2 text-center border-r border-slate-100 bg-rose-50/30">
+                                    <button onClick={() => handleTogglePermission(role, 'canViewExpenses')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canViewExpenses ? 'bg-rose-500 border-rose-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
+                                  </td>
+
+                                  <td className="p-2 text-center border-r border-slate-100 bg-rose-50/30">
+                                    <button onClick={() => handleTogglePermission(role, 'canManageExpenses')} className={`w-4 h-4 rounded border flex items-center justify-center mx-auto transition-colors text-[8px] ${permissions[role]?.canManageExpenses ? 'bg-rose-500 border-rose-500 text-white' : 'bg-slate-100 border-slate-300 text-transparent hover:bg-slate-200'}`}>✓</button>
                                   </td>
 
                                   <td className="p-2 text-center border-r border-slate-100 bg-red-50/30">
