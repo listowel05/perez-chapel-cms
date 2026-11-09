@@ -6,7 +6,7 @@ from database import engine, Base, get_db
 import models
 import schemas
 import smtplib
-from email.mime.text import MIMEText
+from email.message import EmailMessage
 import random
 import string
 import datetime
@@ -853,14 +853,12 @@ def log_expense(expense: schemas.ExpenseCreate, db: Session = Depends(get_db), t
 
     data = expense.model_dump()
 
-    # Required text fields must not be blank
     for field in ("date", "category", "purpose", "paid_to", "authorized_by", "description"):
         value = str(data.get(field) or "").strip()
         if not value:
             raise HTTPException(status_code=400, detail=f"'{field}' is required.")
         data[field] = value
 
-    # Amount must be a real positive number
     try:
         amount = round(float(data.get("amount")), 2)
     except (TypeError, ValueError):
@@ -869,7 +867,6 @@ def log_expense(expense: schemas.ExpenseCreate, db: Session = Depends(get_db), t
         raise HTTPException(status_code=400, detail="Amount must be greater than zero.")
     data["amount"] = amount
 
-    # Itemised purchases (optional) must be a sensible JSON list
     items_json = data.get("items_json")
     if items_json:
         try:
@@ -881,12 +878,10 @@ def log_expense(expense: schemas.ExpenseCreate, db: Session = Depends(get_db), t
     else:
         data["items_json"] = None
 
-    # Tidy optional text fields
     for field in ("requested_by", "receipt_ref"):
         data[field] = (data.get(field) or "").strip() or None
     data["payment_method"] = (data.get("payment_method") or "Cash on Hand").strip()
 
-    # Server decides the ID, the logger, the status and the tenant (never trust the browser for these)
     data["id"] = generate_expense_id(db)
     data["tenant_id"] = 1
     data["logged_by"] = token.get("role") or data.get("logged_by")
@@ -908,7 +903,6 @@ def get_all_expenses(db: Session = Depends(get_db), token: dict = Depends(verify
 # 🛡️ LOCKED: Delete Expense
 @app.delete("/api/v1/expenses/{expense_id}")
 def delete_expense(expense_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
-    # Deleting stays under the standalone Delete right (canDelete), never under Log Expenses
     if not role_has_expense_permission(db, token.get("role"), "canDelete"):
         raise HTTPException(status_code=403, detail="Access Denied: your role cannot delete expenditure.")
     db_expense = db.query(models.Expense).filter(models.Expense.id == expense_id).first()
@@ -1154,61 +1148,42 @@ def trigger_master_recovery(db: Session = Depends(get_db)):
     
     ACTIVE_TEMP_PASSWORDS[master.phone] = new_pass
 
-    sender = os.getenv("SMTP_SENDER_EMAIL", "").strip()
-    app_password = os.getenv("SMTP_APP_PASSWORD", "").replace(" ", "").strip()
-    receiver = (master.email or os.getenv("MASTER_ADMIN_EMAIL", "")).strip()
-    
-    msg = MIMEText(
-        f"SECURITY ALERT: A master password recovery was triggered from the login portal.\n\n"
-        f"Your temporary Master Password is: {new_pass}\n\n"
-        f"Note: Your previous password has NOT been deleted and still works alongside this temporary password. "
-        f"Once logged in, you can update your permanent password in Roles & Settings."
-    )
-    msg['Subject'] = 'KHT System: Temporary Master Recovery Password'
-    msg['From'] = sender
-    msg['To'] = receiver
+    # 🛡️ THE FIX: Match the exact SMTP variables from your working project
+    smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
+    smtp_port = int(os.getenv("SMTP_PORT", 465))
+    smtp_user = os.getenv("SMTP_USERNAME") 
+    smtp_pass = os.getenv("SMTP_PASSWORD") 
+    support_email = master.email or os.getenv("MASTER_ADMIN_EMAIL", "listowelowusu05@gmail.com")
 
     email_sent = False
-    error_detail = ""
 
-    print(f"\n--- ATTEMPTING EMAIL DISPATCH ---")
-    print(f"Sender: {sender} | Receiver: {receiver}")
-
-    try:
-        context = ssl.create_default_context()
-        server = smtplib.SMTP_SSL('smtp.gmail.com', 465, context=context, timeout=15)
-        server.login(sender, app_password)
-        server.send_message(msg)
-        server.quit()
-        email_sent = True
-        print("✅ Email sent successfully via Port 465 (SSL)")
-    except Exception as e1:
-        error_detail += f"Port 465 error ({type(e1).__name__}): {e1}; "
-        print(f"❌ Port 465 failed: {e1}")
-        
+    if smtp_user and smtp_pass:
         try:
-            context = ssl.create_default_context()
-            server = smtplib.SMTP('smtp.gmail.com', 587, timeout=15)
-            server.ehlo()
-            server.starttls(context=context)
-            server.ehlo()
-            server.login(sender, app_password)
-            server.send_message(msg)
-            server.quit()
+            msg = EmailMessage()
+            msg.set_content(
+                f"SECURITY ALERT: A master password recovery was triggered from the login portal.\n\n"
+                f"Your temporary Master Password is: {new_pass}\n\n"
+                f"Note: Your previous password has NOT been deleted and still works alongside this temporary password. "
+                f"Once logged in, you can update your permanent password in Roles & Settings."
+            )
+            msg['Subject'] = 'KHT System: Temporary Master Recovery Password'
+            msg['From'] = smtp_user
+            msg['To'] = support_email
+            
+            with smtplib.SMTP_SSL(smtp_server, smtp_port) as s:
+                s.login(smtp_user, smtp_pass)
+                s.send_message(msg)
+                
+            print(f"✅ Success: Recovery email securely dispatched to {support_email} via Port {smtp_port}")
             email_sent = True
-            print("✅ Email sent successfully via Port 587 (STARTTLS)")
-        except Exception as e2:
-            error_detail += f"Port 587 error ({type(e2).__name__}): {e2}"
-            print(f"❌ Port 587 failed: {e2}")
+        except Exception as e:
+            print(f"❌ Failed to send recovery email: {e}")
+    else:
+        print("⚠️ ERROR: Missing SMTP_USERNAME or SMTP_PASSWORD in .env. Email dispatch aborted.")
 
     print(f"--- CRITICAL SECURITY EVENT ---")
     print(f"Master Recovery Triggered.")
-    print(f"Temporary Password for {receiver}: {new_pass}")
-    if email_sent:
-        print(f"✅ Recovery email dispatched successfully to your inbox!")
-    else:
-        print(f"⚠️ Email dispatch failed. Errors: {error_detail}")
-        print(f"👉 Use the temporary password printed above to log in!")
+    print(f"Temporary Password for {support_email}: {new_pass}")
     print(f"-------------------------------\n")
 
     return {"status": "Recovery sequence initiated.", "email_dispatched": email_sent}
