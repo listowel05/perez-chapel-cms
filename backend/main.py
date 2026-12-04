@@ -1,41 +1,39 @@
 import os
-from fastapi import FastAPI, Depends, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
-from database import engine, Base, get_db
-import models
-import schemas
-import smtplib
-from email.message import EmailMessage
+import re
+import ssl
+import json
 import random
 import string
 import datetime
-import jwt
-from pydantic import BaseModel
-from dotenv import load_dotenv
-import bcrypt
-from sqlalchemy import inspect as sa_inspect
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-import ssl
-import json
+import smtplib
+import urllib.request
+import urllib.error
+from email.message import EmailMessage
 
-# 1. Force load the secrets from the .env file in the exact same directory
+import jwt
+import bcrypt
+from dotenv import load_dotenv
+from pydantic import BaseModel
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
+from sqlalchemy import inspect as sa_inspect
+
+from database import engine, Base, get_db
+import models
+import schemas
+
 load_dotenv(os.path.join(os.path.dirname(__file__), '.env'))
 
-# Initialize database tables
 models.Base.metadata.create_all(bind=engine)
 
 
-# ==========================================
-# --- BCRYPT SECURITY ENGINE ---
-# ==========================================
-
+# Password hashing helpers
 def hash_password(plain_password: str) -> str:
-    """Scrambles a plaintext password into a salted Bcrypt hash (always 60 characters)."""
     return bcrypt.hashpw(plain_password.encode("utf-8")[:72], bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 def is_hashed_password(stored_password) -> bool:
-    """True when the stored value is already a Bcrypt hash (False means an old plaintext password)."""
     return (
         isinstance(stored_password, str)
         and len(stored_password) == 60
@@ -43,45 +41,34 @@ def is_hashed_password(stored_password) -> bool:
     )
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Checks a typed password against a stored Bcrypt hash."""
     try:
         return bcrypt.checkpw(plain_password.encode("utf-8")[:72], hashed_password.encode("utf-8"))
     except (ValueError, TypeError):
         return False
 
 def mask_account(account) -> dict:
-    """Builds a safe copy of an account for the frontend with the password replaced by 'ENCRYPTED'.
-    Works on a plain dict copy, so the real database row is never modified."""
     safe = {attr.key: getattr(account, attr.key) for attr in sa_inspect(account).mapper.column_attrs}
     if safe.get("password"):
         safe["password"] = "ENCRYPTED"
     return safe
 
 
-# ==========================================
-# --- 🛡️ JWT AUTHENTICATION ENGINE ---
-# ==========================================
-
+# JWT configuration
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "fallback-secret-key-change-in-production")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 1440 # 24 Hours
+ACCESS_TOKEN_EXPIRE_MINUTES = 1440
 
 security = HTTPBearer()
 
 def create_access_token(data: dict):
-    """Generates a timed cryptographic JSON Web Token"""
     to_encode = data.copy()
     expire = datetime.datetime.utcnow() + datetime.timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=ALGORITHM)
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Verifies an incoming token (REJECTS any request without a valid JWT)"""
     try:
         payload = jwt.decode(credentials.credentials, JWT_SECRET_KEY, algorithms=[ALGORITHM])
-        # 🛡️ THE FIX: only real login tokens (issued by /auth/login) carry "sub" and "role".
-        # Public magic-link tokens are signed with the same secret, so without this check
-        # any member's profile link could be used as an admin token on every locked route.
         if not payload.get("sub") or not payload.get("role"):
             raise HTTPException(status_code=401, detail="Invalid Security Token.")
         return payload
@@ -91,7 +78,6 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
         raise HTTPException(status_code=401, detail="Invalid Security Token.")
 
 
-# Initialize the FastAPI application
 app = FastAPI(
     title="Kingdom Hill Temple API",
     description="Backend engine for the PCI KHT Management System",
@@ -100,20 +86,17 @@ app = FastAPI(
 
 @app.on_event("startup")
 def create_master_account():
-    # Safer database connection for startup events
     db = next(get_db())
     try:
         master_phone = os.getenv("MASTER_ADMIN_PHONE")
-        
         print("\n--- SYSTEM BOOT ---")
         if not master_phone:
-            print("❌ ERROR: .env file not found or MASTER_ADMIN_PHONE is missing!")
-            print("System will boot, but Master Account cannot be verified.")
+            print("ERROR: .env file not found or MASTER_ADMIN_PHONE is missing.")
             return
             
         master = db.query(models.SystemAccount).filter(models.SystemAccount.phone == master_phone).first()
         if not master:
-            print(f"⚙️ Master Account {master_phone} not found. Injecting into database...")
+            print(f"Master Account {master_phone} not found. Creating record...")
             new_master = models.SystemAccount(
                 name="Listowel Owusu",
                 phone=master_phone,
@@ -125,9 +108,9 @@ def create_master_account():
             )
             db.add(new_master)
             db.commit()
-            print("✅ Master Account Successfully Created!")
+            print("Master Account created.")
         else:
-            print(f"✅ Master Account {master_phone} Verified.")
+            print(f"Master Account {master_phone} verified.")
         print("-------------------\n")
     finally:
         db.close()
@@ -148,27 +131,18 @@ def root_health_check():
     }
 
 
-# ==========================================
-# --- PUBLIC MAGIC LINK PROFILE ROUTES ---
-# ==========================================
-
-import jwt
-import re
-
-# 🔓 UNLOCKED: Public Verification Drop-Box
+# Public verification and profile routes
 @app.get("/api/v1/public/verify-phone/{phone}")
 def verify_phone_public(phone: str, db: Session = Depends(get_db)):
-    """Safely checks if a phone number belongs to an Eagle or Member for public check-ins & requests"""
     clean_search = re.sub(r'\D', '', phone)
     if len(clean_search) < 5:
         raise HTTPException(status_code=400, detail="Invalid phone number format.")
     
-    # 1. Search Eagles First
     eagles = db.query(models.Eagle).all()
     for e in eagles:
         db_phone = re.sub(r'\D', '', str(e.phone or ''))
         db_wa = re.sub(r'\D', '', str(e.whatsapp or ''))
-        if (clean_search in db_phone and len(db_phone)>4) or (clean_search in db_wa and len(db_wa)>4):
+        if (clean_search in db_phone and len(db_phone) > 4) or (clean_search in db_wa and len(db_wa) > 4):
             return {
                 "found": True,
                 "type": "Online Member",
@@ -177,12 +151,11 @@ def verify_phone_public(phone: str, db: Session = Depends(get_db)):
                 "lastName": e.last_name
             }
             
-    # 2. Search Physical Members
     members = db.query(models.Member).all()
     for m in members:
         db_phone = re.sub(r'\D', '', str(m.phone or ''))
         db_wa = re.sub(r'\D', '', str(m.whatsapp or ''))
-        if (clean_search in db_phone and len(db_phone)>4) or (clean_search in db_wa and len(db_wa)>4):
+        if (clean_search in db_phone and len(db_phone) > 4) or (clean_search in db_wa and len(db_wa) > 4):
             return {
                 "found": True,
                 "type": "Physical Member",
@@ -193,7 +166,6 @@ def verify_phone_public(phone: str, db: Session = Depends(get_db)):
             
     return {"found": False}
 
-# Helper to generate unguessable secure tokens for members, eagles, and souls
 def generate_magic_token(entity_type: str, entity_id: int):
     return jwt.encode({"type": entity_type, "id": entity_id}, JWT_SECRET_KEY, algorithm="HS256")
 
@@ -206,7 +178,6 @@ def decode_magic_token(token: str):
 
 @app.get("/api/v1/public/profile/{token}")
 def get_public_profile(token: str, db: Session = Depends(get_db)):
-    """Fetch profile data securely via unguessable cryptographic magic token"""
     entity_type, entity_id = decode_magic_token(token)
     if not entity_type or not entity_id:
         raise HTTPException(status_code=404, detail="Invalid or expired magic link.")
@@ -277,28 +248,24 @@ def get_public_profile(token: str, db: Session = Depends(get_db)):
             
     raise HTTPException(status_code=404, detail="Profile not found.")
 
-# 🛡️ Only these fields can be changed through a public magic link (exactly what the public profile form shows).
-# Everything else (role, cohort, tenant_id, join_date, departments, ...) can only be changed by an admin.
 PUBLIC_EDITABLE_FIELDS = ("avatar", "title", "first_name", "last_name", "gender", "phone", "whatsapp", "email", "location")
 PUBLIC_REQUIRED_FIELDS = ("first_name", "last_name", "gender", "phone")
 
 def apply_public_profile_update(record, update_data: dict):
-    """Copies ONLY the whitelisted fields onto the record, then sends it back to 'Pending' for admin approval."""
     for key in PUBLIC_EDITABLE_FIELDS:
         if key not in update_data:
             continue
         val = update_data[key]
         if val is not None and not isinstance(val, str):
-            continue  # ignore anything that isn't plain text
+            continue
         if key in PUBLIC_REQUIRED_FIELDS and not (val or "").strip():
-            continue  # required fields can never be blanked out
+            continue
         setattr(record, key, val)
     if hasattr(record, "status"):
         record.status = "Pending"
 
 @app.put("/api/v1/public/profile/{token}")
 def update_public_profile(token: str, update_data: dict, db: Session = Depends(get_db)):
-    """Public profile edit that verifies magic token and forces status to 'Pending'"""
     entity_type, entity_id = decode_magic_token(token)
     if not entity_type or not entity_id:
         raise HTTPException(status_code=404, detail="Invalid or expired magic link.")
@@ -324,11 +291,8 @@ def update_public_profile(token: str, update_data: dict, db: Session = Depends(g
             
     raise HTTPException(status_code=404, detail="Profile update failed.")
 
-# ==========================================
-# --- MEMBER DIRECTORY API ROUTES ---
-# ==========================================
 
-# 🔓 UNLOCKED: Create Member (Public Registrations & Admins)
+# Member directory routes
 @app.post("/api/v1/members", response_model=schemas.MemberResponse)
 def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db)):
     db_member = db.query(models.Member).filter(models.Member.phone == member.phone).first()
@@ -344,13 +308,12 @@ def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_member)
 
-    # 🤖 BI-DIRECTIONAL SYNC
     if new_member.cohort == "Both (Dual Member)":
         existing_eagle = db.query(models.Eagle).filter(models.Eagle.phone == new_member.phone).first()
         if not existing_eagle:
             new_eagle = models.Eagle(
                 tenant_id=new_member.tenant_id,
-                avatar=new_member.avatar, 
+                avatar=new_member.avatar,
                 title=new_member.title,
                 first_name=new_member.first_name,
                 last_name=new_member.last_name,
@@ -363,7 +326,7 @@ def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db)):
                 departments=new_member.departments,
                 location="Physical Branch (Synced)" if not new_member.location else new_member.location,
                 timezone="GMT",
-                role="Online Member", # Protected Role
+                role="Online Member",
                 cohort="Both (Dual Member)",
                 join_date="System Sync",
                 status="Active"
@@ -372,12 +335,10 @@ def create_member(member: schemas.MemberCreate, db: Session = Depends(get_db)):
             db.commit()
     return new_member
 
-# 🛡️ LOCKED: View Members
 @app.get("/api/v1/members", response_model=list[schemas.MemberResponse])
 def get_all_members(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.Member).filter(models.Member.tenant_id == 1).order_by(models.Member.id.desc()).all()
 
-# 🛡️ LOCKED: Update Member
 @app.put("/api/v1/members/{member_id}", response_model=schemas.MemberResponse)
 def update_member(member_id: int, member_update: schemas.MemberCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_member = db.query(models.Member).filter(models.Member.id == member_id).first()
@@ -395,7 +356,6 @@ def update_member(member_id: int, member_update: schemas.MemberCreate, db: Sessi
     db.commit()
     db.refresh(db_member)
 
-    # 🤖 BI-DIRECTIONAL SYNC & MIGRATION ENGINE
     if db_member.cohort == "Both (Dual Member)" or db_member.cohort == "Eagle's Arena":
         eagle_clone = db.query(models.Eagle).filter(models.Eagle.phone == db_member.phone).first()
         
@@ -404,7 +364,7 @@ def update_member(member_id: int, member_update: schemas.MemberCreate, db: Sessi
                 if key in ('id', 'join_date', 'role', 'timezone'):
                     continue
                 if key == 'location' and not value:
-                    continue 
+                    continue
 
                 if hasattr(eagle_clone, key):
                     setattr(eagle_clone, key, value)
@@ -412,7 +372,7 @@ def update_member(member_id: int, member_update: schemas.MemberCreate, db: Sessi
         else:
             new_eagle = models.Eagle(
                 tenant_id=db_member.tenant_id,
-                avatar=db_member.avatar, 
+                avatar=db_member.avatar,
                 title=db_member.title,
                 first_name=db_member.first_name,
                 last_name=db_member.last_name,
@@ -425,7 +385,7 @@ def update_member(member_id: int, member_update: schemas.MemberCreate, db: Sessi
                 departments=db_member.departments,
                 location="Physical Branch (Synced)" if not db_member.location else db_member.location,
                 timezone="GMT",
-                role="Online Member", # Protected
+                role="Online Member",
                 cohort=db_member.cohort,
                 join_date="System Sync",
                 status="Active"
@@ -440,7 +400,6 @@ def update_member(member_id: int, member_update: schemas.MemberCreate, db: Sessi
 
     return db_member
 
-# 🛡️ LOCKED: Delete Member
 @app.delete("/api/v1/members/{member_id}")
 def delete_member(member_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_member = db.query(models.Member).filter(models.Member.id == member_id).first()
@@ -451,11 +410,7 @@ def delete_member(member_id: int, db: Session = Depends(get_db), token: dict = D
     return {"status": "success", "message": "Member deleted from Neon SQL."}
 
 
-# ==========================================
-# --- EAGLE'S ARENA API ROUTES ---
-# ==========================================
-
-# 🔓 UNLOCKED: Public Drop-box for new registrations via QR Link
+# Eagle's Arena routes
 @app.post("/api/v1/eagles", response_model=schemas.EagleResponse)
 def create_eagle(eagle: schemas.EagleCreate, db: Session = Depends(get_db)):
     db_eagle = db.query(models.Eagle).filter(models.Eagle.phone == eagle.phone).first()
@@ -471,13 +426,12 @@ def create_eagle(eagle: schemas.EagleCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_eagle)
 
-    # 🤖 BI-DIRECTIONAL SYNC
     if new_eagle.cohort == "Both (Dual Member)":
         existing_member = db.query(models.Member).filter(models.Member.phone == new_eagle.phone).first()
         if not existing_member:
             new_member = models.Member(
                 tenant_id=new_eagle.tenant_id,
-                avatar=new_eagle.avatar,  
+                avatar=new_eagle.avatar,
                 title=new_eagle.title,
                 first_name=new_eagle.first_name,
                 last_name=new_eagle.last_name,
@@ -489,7 +443,7 @@ def create_eagle(eagle: schemas.EagleCreate, db: Session = Depends(get_db)):
                 work_school_location=new_eagle.work_school_location,
                 departments=new_eagle.departments,
                 location=new_eagle.location,
-                role="Member", # Protected Role
+                role="Member",
                 cohort="Both (Dual Member)",
                 status="Active"
             )
@@ -497,12 +451,10 @@ def create_eagle(eagle: schemas.EagleCreate, db: Session = Depends(get_db)):
             db.commit()
     return new_eagle
 
-# 🛡️ LOCKED: View Eagles
 @app.get("/api/v1/eagles", response_model=list[schemas.EagleResponse])
 def get_all_eagles(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.Eagle).filter(models.Eagle.tenant_id == 1).order_by(models.Eagle.id.desc()).all()
 
-# 🔓 UNLOCKED: Public Check-In Drop-box
 @app.post("/api/v1/eagles/attendance", response_model=schemas.EagleLogResponse)
 def log_eagle_attendance(log: schemas.EagleLogCreate, db: Session = Depends(get_db)):
     existing = db.query(models.EagleAttendance).filter(
@@ -523,12 +475,10 @@ def log_eagle_attendance(log: schemas.EagleLogCreate, db: Session = Depends(get_
     db.refresh(new_log)
     return new_log
 
-# 🛡️ LOCKED: View Eagle Attendance
 @app.get("/api/v1/eagles/attendance", response_model=list[schemas.EagleLogResponse])
 def get_all_eagle_logs(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.EagleAttendance).filter(models.EagleAttendance.tenant_id == 1).order_by(models.EagleAttendance.raw_time.desc()).all()
 
-# 🛡️ LOCKED: Delete Eagle Attendance
 @app.delete("/api/v1/eagles/attendance/{log_id}")
 def delete_eagle_log(log_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_log = db.query(models.EagleAttendance).filter(models.EagleAttendance.id == log_id).first()
@@ -538,7 +488,6 @@ def delete_eagle_log(log_id: int, db: Session = Depends(get_db), token: dict = D
     db.commit()
     return {"status": "success", "message": "Log deleted from Neon SQL."}
 
-# 🛡️ LOCKED: Update Eagle
 @app.put("/api/v1/eagles/{eagle_id}", response_model=schemas.EagleResponse)
 def update_eagle(eagle_id: int, eagle_update: schemas.EagleCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_eagle = db.query(models.Eagle).filter(models.Eagle.id == eagle_id).first()
@@ -556,7 +505,6 @@ def update_eagle(eagle_id: int, eagle_update: schemas.EagleCreate, db: Session =
     db.commit()
     db.refresh(db_eagle)
 
-    # 🤖 BI-DIRECTIONAL SYNC & MIGRATION ENGINE
     if db_eagle.cohort == "Both (Dual Member)" or db_eagle.cohort == "PCI-KHT Obuasi":
         member_clone = db.query(models.Member).filter(models.Member.phone == db_eagle.phone).first()
         
@@ -570,7 +518,7 @@ def update_eagle(eagle_id: int, eagle_update: schemas.EagleCreate, db: Session =
         else:
             new_member = models.Member(
                 tenant_id=db_eagle.tenant_id,
-                avatar=db_eagle.avatar, 
+                avatar=db_eagle.avatar,
                 title=db_eagle.title,
                 first_name=db_eagle.first_name,
                 last_name=db_eagle.last_name,
@@ -582,7 +530,7 @@ def update_eagle(eagle_id: int, eagle_update: schemas.EagleCreate, db: Session =
                 work_school_location=db_eagle.work_school_location,
                 departments=db_eagle.departments,
                 location=db_eagle.location,
-                role="Member", # Protected
+                role="Member",
                 cohort=db_eagle.cohort,
                 status="Active"
             )
@@ -596,7 +544,6 @@ def update_eagle(eagle_id: int, eagle_update: schemas.EagleCreate, db: Session =
 
     return db_eagle
 
-# 🛡️ LOCKED: Delete Eagle
 @app.delete("/api/v1/eagles/{eagle_id}")
 def delete_eagle(eagle_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_eagle = db.query(models.Eagle).filter(models.Eagle.id == eagle_id).first()
@@ -607,11 +554,7 @@ def delete_eagle(eagle_id: int, db: Session = Depends(get_db), token: dict = Dep
     return {"status": "success", "message": "Eagle deleted from Neon SQL."}
 
 
-# ==========================================
-# --- EVANGELISM PIPELINE API ROUTES ---
-# ==========================================
-
-# 🔓 UNLOCKED: Public Drop-box for new souls via WhatsApp Link
+# Evangelism pipeline routes
 @app.post("/api/v1/souls", response_model=schemas.SoulResponse)
 def create_soul(soul: schemas.SoulCreate, db: Session = Depends(get_db)):
     db_soul = db.query(models.Soul).filter(models.Soul.phone == soul.phone).first()
@@ -628,12 +571,10 @@ def create_soul(soul: schemas.SoulCreate, db: Session = Depends(get_db)):
     db.refresh(new_soul)
     return new_soul
 
-# 🛡️ LOCKED: View Souls
 @app.get("/api/v1/souls", response_model=list[schemas.SoulResponse])
 def get_all_souls(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.Soul).filter(models.Soul.tenant_id == 1).order_by(models.Soul.id.desc()).all()
 
-# 🛡️ LOCKED: Update Soul
 @app.put("/api/v1/souls/{soul_id}", response_model=schemas.SoulResponse)
 def update_soul(soul_id: int, soul_update: schemas.SoulCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_soul = db.query(models.Soul).filter(models.Soul.id == soul_id).first()
@@ -652,7 +593,6 @@ def update_soul(soul_id: int, soul_update: schemas.SoulCreate, db: Session = Dep
     db.refresh(db_soul)
     return db_soul
 
-# 🛡️ LOCKED: Delete Soul
 @app.delete("/api/v1/souls/{soul_id}")
 def delete_soul(soul_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_soul = db.query(models.Soul).filter(models.Soul.id == soul_id).first()
@@ -663,11 +603,7 @@ def delete_soul(soul_id: int, db: Session = Depends(get_db), token: dict = Depen
     return {"status": "success", "message": "Soul deleted from Neon SQL."}
 
 
-# ==========================================
-# --- PHYSICAL ATTENDANCE & GUEST API ROUTES ---
-# ==========================================
-
-# 🔓 UNLOCKED: Log Single Attendance (Public Kiosk Drop-box)
+# Physical attendance and guest routes
 @app.post("/api/v1/attendance", response_model=schemas.AttendanceResponse)
 def log_attendance(log: schemas.AttendanceCreate, db: Session = Depends(get_db)):
     log_data = log.model_dump()
@@ -680,12 +616,10 @@ def log_attendance(log: schemas.AttendanceCreate, db: Session = Depends(get_db))
     db.refresh(new_log)
     return new_log
 
-# 🛡️ LOCKED: View Attendance
 @app.get("/api/v1/attendance", response_model=list[schemas.AttendanceResponse])
 def get_attendance(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.AttendanceLog).filter(models.AttendanceLog.tenant_id == 1).order_by(models.AttendanceLog.id.desc()).all()
 
-# 🛡️ LOCKED: Delete Attendance
 @app.delete("/api/v1/attendance/{log_id}")
 def delete_attendance(log_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_log = db.query(models.AttendanceLog).filter(models.AttendanceLog.id == log_id).first()
@@ -695,7 +629,6 @@ def delete_attendance(log_id: int, db: Session = Depends(get_db), token: dict = 
     db.commit()
     return {"status": "success", "message": "Log deleted from Neon SQL."}
 
-# 🛡️ LOCKED: Batch Log Attendance (Auto-Absence Runner)
 @app.post("/api/v1/attendance/batch")
 def log_attendance_batch(logs: list[schemas.AttendanceCreate], db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     new_logs = []
@@ -709,7 +642,6 @@ def log_attendance_batch(logs: list[schemas.AttendanceCreate], db: Session = Dep
     db.commit()
     return {"status": "success", "count": len(new_logs)}
 
-# 🛡️ LOCKED: Log Guest (Admins Only)
 @app.post("/api/v1/guests", response_model=schemas.GuestResponse)
 def log_guest(guest: schemas.GuestCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     guest_data = guest.model_dump()
@@ -722,12 +654,10 @@ def log_guest(guest: schemas.GuestCreate, db: Session = Depends(get_db), token: 
     db.refresh(new_guest)
     return new_guest
 
-# 🛡️ LOCKED: View Guests
 @app.get("/api/v1/guests", response_model=list[schemas.GuestResponse])
 def get_guests(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.GuestLog).filter(models.GuestLog.tenant_id == 1).order_by(models.GuestLog.id.desc()).all()
 
-# 🛡️ LOCKED: Delete Guest
 @app.delete("/api/v1/guests/{guest_id}")
 def delete_guest(guest_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_guest = db.query(models.GuestLog).filter(models.GuestLog.id == guest_id).first()
@@ -737,7 +667,6 @@ def delete_guest(guest_id: int, db: Session = Depends(get_db), token: dict = Dep
     db.commit()
     return {"status": "success", "message": "Guest log deleted from Neon SQL."}
 
-# 🛡️ LOCKED: Close Session
 @app.post("/api/v1/sessions/closed", response_model=schemas.SessionResponse)
 def close_session(session: schemas.SessionCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     existing = db.query(models.ClosedSession).filter(models.ClosedSession.session_key == session.session_key).first()
@@ -754,17 +683,12 @@ def close_session(session: schemas.SessionCreate, db: Session = Depends(get_db),
     db.refresh(new_session)
     return new_session
 
-# 🛡️ LOCKED: View Closed Sessions
 @app.get("/api/v1/sessions/closed", response_model=list[schemas.SessionResponse])
 def get_closed_sessions(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.ClosedSession).filter(models.ClosedSession.tenant_id == 1).all()
 
 
-# ==========================================
-# --- FINANCIAL LEDGER API ROUTES ---
-# ==========================================
-
-# 🔓 UNLOCKED: Log Transaction (Public Kiosk Drop-box for Giving)
+# Financial ledger routes
 @app.post("/api/v1/finances", response_model=schemas.TransactionResponse)
 def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db)):
     existing = db.query(models.Transaction).filter(models.Transaction.id == txn.id).first()
@@ -781,12 +705,10 @@ def log_transaction(txn: schemas.TransactionCreate, db: Session = Depends(get_db
     db.refresh(new_txn)
     return new_txn
 
-# 🛡️ LOCKED: View Finances
 @app.get("/api/v1/finances", response_model=list[schemas.TransactionResponse])
 def get_all_transactions(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.Transaction).filter(models.Transaction.tenant_id == 1).order_by(models.Transaction.date.desc()).all()
 
-# 🛡️ LOCKED: Verify Transaction
 @app.put("/api/v1/finances/{txn_id}/verify", response_model=schemas.TransactionResponse)
 def verify_transaction(txn_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     txn = db.query(models.Transaction).filter(models.Transaction.id == txn_id).first()
@@ -798,7 +720,6 @@ def verify_transaction(txn_id: str, db: Session = Depends(get_db), token: dict =
     db.refresh(txn)
     return txn
 
-# 🛡️ LOCKED: Delete Transaction
 @app.delete("/api/v1/finances/{txn_id}")
 def delete_transaction(txn_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_txn = db.query(models.Transaction).filter(models.Transaction.id == txn_id).first()
@@ -809,15 +730,7 @@ def delete_transaction(txn_id: str, db: Session = Depends(get_db), token: dict =
     return {"status": "success", "message": "Transaction deleted from Neon SQL."}
 
 
-# ==========================================
-# --- EXPENDITURE (MONEY OUT) API ROUTES ---
-# ==========================================
-
-# 🛡️ Server-side permission check for money-out routes.
-# The Super Admin (IT) role is always allowed. Every other role is read from the saved Roles & Settings
-# permissions (SystemPermission.permissions_json, keyed by role name, same shape the frontend uses).
-# Fallback chain (mirrors FinancialLedger.jsx): canViewExpenses -> canManageExpenses -> canDelete.
-# If the permissions can't be read or understood, the check FAILS CLOSED (access denied).
+# Expenditure routes
 EXPENSE_PERMISSION_FALLBACKS = {
     "canViewExpenses": ("canViewExpenses", "canManageExpenses", "canDelete"),
     "canManageExpenses": ("canManageExpenses", "canDelete"),
@@ -845,7 +758,6 @@ def generate_expense_id(db: Session) -> str:
             return candidate
     return f"EXP-{int(datetime.datetime.utcnow().timestamp())}"
 
-# 🛡️ LOCKED: Log Expense (money leaving the church accounts)
 @app.post("/api/v1/expenses", response_model=schemas.ExpenseResponse)
 def log_expense(expense: schemas.ExpenseCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     if not role_has_expense_permission(db, token.get("role"), "canManageExpenses"):
@@ -893,14 +805,12 @@ def log_expense(expense: schemas.ExpenseCreate, db: Session = Depends(get_db), t
     db.refresh(new_expense)
     return new_expense
 
-# 🛡️ LOCKED: View Expenses
 @app.get("/api/v1/expenses", response_model=list[schemas.ExpenseResponse])
 def get_all_expenses(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     if not role_has_expense_permission(db, token.get("role"), "canViewExpenses"):
         raise HTTPException(status_code=403, detail="Access Denied: your role cannot view expenditure.")
     return db.query(models.Expense).filter(models.Expense.tenant_id == 1).order_by(models.Expense.date.desc(), models.Expense.id.desc()).all()
 
-# 🛡️ LOCKED: Delete Expense
 @app.delete("/api/v1/expenses/{expense_id}")
 def delete_expense(expense_id: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     if not role_has_expense_permission(db, token.get("role"), "canDelete"):
@@ -913,28 +823,27 @@ def delete_expense(expense_id: str, db: Session = Depends(get_db), token: dict =
     return {"status": "success", "message": "Expense deleted from Neon SQL."}
 
 
-# ==========================================
-# --- PRAYER FURNACE API ROUTES ---
-# ==========================================
-
-# 🔓 UNLOCKED: Secure Public Leaderboard (Top 10)
+# Prayer furnace routes
 @app.get("/api/v1/prayer/leaderboard")
 def get_prayer_leaderboard(db: Session = Depends(get_db)):
-    """Calculates the Top 10 prayer warriors securely on the server to prevent leaking sensitive prayer requests."""
     def parse_duration_to_seconds(dur_str):
-        if not dur_str: return 0
+        if not dur_str:
+            return 0
         total_secs = 0
         h_match = re.search(r'(\d+)h', dur_str)
         m_match = re.search(r'(\d+)m', dur_str)
         s_match = re.search(r'(\d+)s', dur_str)
-        if h_match: total_secs += int(h_match.group(1)) * 3600
-        if m_match: total_secs += int(m_match.group(1)) * 60
-        if s_match: total_secs += int(s_match.group(1))
+        if h_match:
+            total_secs += int(h_match.group(1)) * 3600
+        if m_match:
+            total_secs += int(m_match.group(1)) * 60
+        if s_match:
+            total_secs += int(s_match.group(1))
         return total_secs
         
     logs = db.query(models.PrayerLog).filter(
         models.PrayerLog.tenant_id == 1,
-        models.PrayerLog.intensity != "Eagle Request"  # Exclude private requests
+        models.PrayerLog.intensity != "Eagle Request"
     ).all()
     
     warrior_stats = {}
@@ -946,7 +855,6 @@ def get_prayer_leaderboard(db: Session = Depends(get_db)):
     leaderboard = sorted(warrior_stats.values(), key=lambda x: x["totalSeconds"], reverse=True)[:10]
     return leaderboard
 
-# 🔓 UNLOCKED: Public Drop-box for prayer submissions via QR Link
 @app.post("/api/v1/prayer", response_model=schemas.PrayerResponse)
 def log_prayer(prayer: schemas.PrayerCreate, db: Session = Depends(get_db)):
     prayer_data = prayer.model_dump()
@@ -959,12 +867,10 @@ def log_prayer(prayer: schemas.PrayerCreate, db: Session = Depends(get_db)):
     db.refresh(new_prayer)
     return new_prayer
 
-# 🛡️ LOCKED: View Prayer Logs
 @app.get("/api/v1/prayer", response_model=list[schemas.PrayerResponse])
 def get_all_prayer_logs(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     return db.query(models.PrayerLog).filter(models.PrayerLog.tenant_id == 1).order_by(models.PrayerLog.id.desc()).all()
 
-# 🛡️ LOCKED: Delete Prayer Log
 @app.delete("/api/v1/prayer/{prayer_id}")
 def delete_prayer_log(prayer_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_prayer = db.query(models.PrayerLog).filter(models.PrayerLog.id == prayer_id).first()
@@ -975,18 +881,13 @@ def delete_prayer_log(prayer_id: int, db: Session = Depends(get_db), token: dict
     return {"status": "success", "message": "Prayer log deleted from Neon SQL."}
 
 
-# ==========================================
-# --- SYSTEM ACCOUNTS & PERMISSIONS API ROUTES ---
-# ==========================================
-
-# 🛡️ LOCKED: Create Account
+# System accounts and permissions routes
 @app.post("/api/v1/accounts", response_model=schemas.AccountResponse)
 def create_account(account: schemas.AccountCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     existing = db.query(models.SystemAccount).filter(models.SystemAccount.phone == account.phone).first()
     if existing:
         raise HTTPException(status_code=400, detail="Account with this phone already exists.")
     
-    # 🔐 BCRYPT: scramble the password before it ever touches the database
     account_data = account.model_dump()
     if account_data.get("password"):
         account_data["password"] = hash_password(account_data["password"])
@@ -997,14 +898,11 @@ def create_account(account: schemas.AccountCreate, db: Session = Depends(get_db)
     db.refresh(new_acc)
     return mask_account(new_acc)
 
-# 🛡️ LOCKED: View Accounts
 @app.get("/api/v1/accounts", response_model=list[schemas.AccountResponse])
 def get_accounts(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     accounts = db.query(models.SystemAccount).filter(models.SystemAccount.tenant_id == 1).all()
-    # 👻 GHOST ACCOUNTS: the frontend never receives a real password or hash
     return [mask_account(acc) for acc in accounts]
 
-# 🛡️ LOCKED: Toggle Account Status
 @app.put("/api/v1/accounts/{acc_id}/status")
 def toggle_account_status(acc_id: int, status: str, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     acc = db.query(models.SystemAccount).filter(models.SystemAccount.id == acc_id).first()
@@ -1013,7 +911,6 @@ def toggle_account_status(acc_id: int, status: str, db: Session = Depends(get_db
         db.commit()
     return {"status": "success"}
 
-# 🛡️ LOCKED: Update Account
 @app.put("/api/v1/accounts/{acc_id}", response_model=schemas.AccountResponse)
 def update_account(acc_id: int, account_update: schemas.AccountCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     db_acc = db.query(models.SystemAccount).filter(models.SystemAccount.id == acc_id).first()
@@ -1038,7 +935,6 @@ def update_account(acc_id: int, account_update: schemas.AccountCreate, db: Sessi
     db.refresh(db_acc)
     return mask_account(db_acc)
 
-# 🛡️ LOCKED: Delete Account
 @app.delete("/api/v1/accounts/{acc_id}")
 def delete_account(acc_id: int, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     if acc_id == 1:
@@ -1052,7 +948,6 @@ def delete_account(acc_id: int, db: Session = Depends(get_db), token: dict = Dep
     db.commit()
     return {"status": "success", "message": "Account permanently erased from the database."}
 
-# 🛡️ LOCKED: Save Permissions
 @app.post("/api/v1/permissions")
 def save_permissions(perms: schemas.PermissionCreate, db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     existing = db.query(models.SystemPermission).filter(models.SystemPermission.tenant_id == 1).first()
@@ -1064,7 +959,6 @@ def save_permissions(perms: schemas.PermissionCreate, db: Session = Depends(get_
     db.commit()
     return {"status": "success"}
 
-# 🛡️ LOCKED: View Permissions
 @app.get("/api/v1/permissions")
 def get_permissions(db: Session = Depends(get_db), token: dict = Depends(verify_token)):
     perms = db.query(models.SystemPermission).filter(models.SystemPermission.tenant_id == 1).first()
@@ -1073,21 +967,17 @@ def get_permissions(db: Session = Depends(get_db), token: dict = Depends(verify_
     return {"permissions_json": None}
 
 
-# ==========================================
-# --- AUTHENTICATION & LOGIN ROUTES ---
-# ==========================================
-
+# Authentication routes
 ACTIVE_TEMP_PASSWORDS = {}
 
 class LoginRequest(BaseModel):
     phone: str
     password: str
 
-# 🔓 UNLOCKED: Public Login Drop-Box
 @app.post("/api/v1/auth/login")
 def login_user(creds: LoginRequest, db: Session = Depends(get_db)):
     account = db.query(models.SystemAccount).filter(
-        models.SystemAccount.phone == creds.phone, 
+        models.SystemAccount.phone == creds.phone,
         models.SystemAccount.tenant_id == 1
     ).first()
     
@@ -1114,15 +1004,14 @@ def login_user(creds: LoginRequest, db: Session = Depends(get_db)):
         try:
             account.password = hash_password(creds.password)
             db.commit()
-            print(f"🔐 Password for {account.phone} upgraded to Bcrypt.")
+            print(f"Password for {account.phone} upgraded to Bcrypt.")
         except Exception as e:
             db.rollback()
-            print(f"⚠️ Bcrypt auto-migration failed for {account.phone}: {e}")
+            print(f"Bcrypt auto-migration failed for {account.phone}: {e}")
         
     if account.status == "Disabled":
         raise HTTPException(status_code=403, detail="Your account has been disabled. Contact the IT Administrator.")
         
-    # 🛡️ THE FIX: Inject the JWT Engine into the payload return
     token = create_access_token(data={"sub": account.phone, "role": account.role, "id": account.id})
     
     return {
@@ -1134,7 +1023,6 @@ def login_user(creds: LoginRequest, db: Session = Depends(get_db)):
         "token_type": "bearer"
     }
 
-# 🔓 UNLOCKED: Public Master Recovery
 @app.post("/api/v1/auth/recovery")
 def trigger_master_recovery(db: Session = Depends(get_db)):
     master_phone = os.getenv("MASTER_ADMIN_PHONE")
@@ -1148,11 +1036,10 @@ def trigger_master_recovery(db: Session = Depends(get_db)):
     
     ACTIVE_TEMP_PASSWORDS[master.phone] = new_pass
 
-    # 🛡️ THE FIX: Match the exact SMTP variables from your working project
     smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
     smtp_port = int(os.getenv("SMTP_PORT", 465))
-    smtp_user = os.getenv("SMTP_USERNAME") 
-    smtp_pass = os.getenv("SMTP_PASSWORD") 
+    smtp_user = os.getenv("SMTP_USERNAME")
+    smtp_pass = os.getenv("SMTP_PASSWORD")
     support_email = master.email or os.getenv("MASTER_ADMIN_EMAIL", "listowelowusu05@gmail.com")
 
     email_sent = False
@@ -1174,16 +1061,82 @@ def trigger_master_recovery(db: Session = Depends(get_db)):
                 s.login(smtp_user, smtp_pass)
                 s.send_message(msg)
                 
-            print(f"✅ Success: Recovery email securely dispatched to {support_email} via Port {smtp_port}")
+            print(f"Recovery email sent to {support_email} via Port {smtp_port}")
             email_sent = True
         except Exception as e:
-            print(f"❌ Failed to send recovery email: {e}")
+            print(f"Failed to send recovery email: {e}")
     else:
-        print("⚠️ ERROR: Missing SMTP_USERNAME or SMTP_PASSWORD in .env. Email dispatch aborted.")
+        print("ERROR: Missing SMTP_USERNAME or SMTP_PASSWORD in .env. Email dispatch aborted.")
 
-    print(f"--- CRITICAL SECURITY EVENT ---")
-    print(f"Master Recovery Triggered.")
+    print(f"--- MASTER RECOVERY ---")
     print(f"Temporary Password for {support_email}: {new_pass}")
-    print(f"-------------------------------\n")
+    print(f"-----------------------\n")
 
     return {"status": "Recovery sequence initiated.", "email_dispatched": email_sent}
+
+
+# AI assistant proxy route (keeps GEMINI_API_KEY on the server)
+class AIChatRequest(BaseModel):
+    system_instruction: str
+    contents: list
+
+@app.post("/api/v1/ai/chat")
+def ai_chat_proxy(req: AIChatRequest, token: dict = Depends(verify_token)):
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return {"offline": True, "reply": None}
+
+    preferred_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    models_to_try = list(dict.fromkeys([
+        preferred_model,
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest"
+    ]))
+
+    payload = json.dumps({
+        "systemInstruction": {"parts": [{"text": req.system_instruction}]},
+        "contents": req.contents,
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 2048}
+    }).encode("utf-8")
+
+    last_error = "Could not connect to AI service."
+
+    for model_name in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        http_req = urllib.request.Request(
+            url,
+            data=payload,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key
+            }
+        )
+        try:
+            with urllib.request.urlopen(http_req, timeout=25) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                cand = (data.get("candidates") or [{}])[0]
+                parts = (cand.get("content") or {}).get("parts") or []
+                reply_text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                if reply_text:
+                    return {"offline": False, "reply": reply_text, "model": model_name}
+                if (data.get("promptFeedback") or {}).get("blockReason"):
+                    reason = data["promptFeedback"]["blockReason"]
+                    return {"offline": False, "reply": f"Request was blocked by the safety filter ({reason}). Please rephrase your question."}
+                return {"offline": False, "reply": "No response returned. Please try again."}
+        except urllib.error.HTTPError as e:
+            try:
+                err_body = json.loads(e.read().decode("utf-8"))
+                last_error = err_body.get("error", {}).get("message", f"HTTP {e.code}")
+            except Exception:
+                last_error = f"HTTP {e.code}"
+            if e.code in (401, 403):
+                raise HTTPException(status_code=e.code, detail=last_error)
+            continue
+        except Exception as e:
+            last_error = str(e)
+            continue
+
+    raise HTTPException(status_code=502, detail=last_error)
